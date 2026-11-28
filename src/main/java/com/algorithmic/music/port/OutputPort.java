@@ -11,7 +11,8 @@ import com.algorithmic.music.domain.model.Velocity;
 public interface OutputPort extends AutoCloseable {
 
     /**
-     * Dispatches a scheduled musical note event.
+     * Starts a scheduled note: adapters emit exactly one NOTE_ON for it. Callers use either this
+     * method or {@link #noteOn}, never both for the same note, or the note is triggered twice.
      */
     void send(NoteEvent event);
 

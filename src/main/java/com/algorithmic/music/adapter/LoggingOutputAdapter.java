@@ -20,6 +20,7 @@ public final class LoggingOutputAdapter implements OutputPort {
 
     private final boolean verbose;
     private final LongAdder dispatchedCount = new LongAdder();
+    private final LongAdder jitterSamples = new LongAdder();
     private final DoubleAdder totalJitterMicros = new DoubleAdder();
     private final AtomicLong maxJitterNanos = new AtomicLong(0);
 
@@ -61,8 +62,12 @@ public final class LoggingOutputAdapter implements OutputPort {
         System.out.println("[TRACE | PANIC   ] Sent All Notes Off across all channels");
     }
 
+    /**
+     * Records the clock jitter of one tick (actual minus scheduled time). Call once per tick.
+     */
     public void recordJitter(long jitterNanos) {
         double micros = jitterNanos / 1_000.0;
+        jitterSamples.increment();
         totalJitterMicros.add(micros);
         maxJitterNanos.accumulateAndGet(Math.abs(jitterNanos), Math::max);
     }
@@ -72,7 +77,7 @@ public final class LoggingOutputAdapter implements OutputPort {
     }
 
     public double getAverageJitterMicros() {
-        long count = dispatchedCount.sum();
+        long count = jitterSamples.sum();
         return count == 0 ? 0.0 : totalJitterMicros.sum() / count;
     }
 

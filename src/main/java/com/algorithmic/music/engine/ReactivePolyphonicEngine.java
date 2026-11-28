@@ -8,36 +8,49 @@ import com.algorithmic.music.timing.TickEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 
 /**
- * Reactive Polyphonic Engine orchestrating algorithmic voice generators, the microsecond
- * precision clock, and output adapters via Java 21 Project Loom structured concurrency.
+ * Polyphonic engine that drives the voice generators from the {@link PrecisionClock} and sends
+ * the resulting notes to an {@link OutputPort}.
  *
- * <p>Concurrency Architecture:
+ * <p>Concurrency model:
  * <ul>
- *     <li><b>Clock Loop:</b> Runs in a dedicated Virtual Thread with hybrid nano-parking.</li>
- *     <li><b>Voice Orchestration:</b> Evaluates polyphonic voices in parallel on each tick using
- *         {@link StructuredTaskScope.ShutdownOnFailure}, guaranteeing deterministic thread boundaries.</li>
- *     <li><b>Asynchronous Note-Offs:</b> Spawns ephemeral Virtual Threads that sleep for the exact note
- *         duration via {@link LockSupport#parkNanos(long)} before sending NOTE_OFF, preventing note hangs
- *         without blocking the main clock thread.</li>
+ *     <li><b>Clock thread:</b> on every tick, evaluates all voices in order and dispatches their
+ *         NOTE_ONs. Voices only do O(1) work per tick, so evaluating them in sequence is cheaper and
+ *         more predictable than forking threads per tick.</li>
+ *     <li><b>Note-offs:</b> each note gets a short-lived virtual thread that parks for the note's gate
+ *         length and then sends NOTE_OFF.</li>
+ *     <li><b>Per-key bookkeeping:</b> if a key (channel + pitch) is retriggered while still sounding,
+ *         the old note is released first and its pending NOTE_OFF is cancelled, so a late NOTE_OFF can
+ *         never cut a newer note of the same pitch.</li>
  * </ul>
  */
 public final class ReactivePolyphonicEngine implements AutoCloseable {
+
+    private static final double GATE_RATIO = 0.92;
+    private static final int KEYS = 16 * 128;
 
     private final PrecisionClock clock;
     private final List<VoiceGenerator> voices;
     private final OutputPort outputPort;
     private final int ppq;
-    private final java.util.function.Consumer<TickEvent> tickHook;
+    private final Consumer<TickEvent> tickHook;
+
+    private final ReentrantLock keyLock = new ReentrantLock();
+    private final long[] keyGeneration = new long[KEYS];
+    private final boolean[] keySounding = new boolean[KEYS];
+    private final AtomicBoolean closed = new AtomicBoolean(false);
 
     public ReactivePolyphonicEngine(
         double bpm,
         int ppq,
         List<VoiceGenerator> voices,
         OutputPort outputPort,
-        java.util.function.Consumer<TickEvent> tickHook
+        Consumer<TickEvent> tickHook
     ) {
         if (bpm <= 0.0) throw new IllegalArgumentException("BPM must be positive: " + bpm);
         if (ppq <= 0) throw new IllegalArgumentException("PPQ must be positive: " + ppq);
@@ -57,9 +70,6 @@ public final class ReactivePolyphonicEngine implements AutoCloseable {
         this(bpm, ppq, voices, outputPort, null);
     }
 
-    /**
-     * Starts the reactive sequencer engine.
-     */
     public void start() {
         System.out.printf("[Engine] Starting Reactive Polyphonic Engine (Voices: %d | BPM: %.1f | PPQ: %d)%n",
             voices.size(), clock.getBpm(), ppq);
@@ -67,66 +77,73 @@ public final class ReactivePolyphonicEngine implements AutoCloseable {
     }
 
     /**
-     * Internal tick callback triggered by {@link PrecisionClock}.
-     * Executes voices concurrently using Project Loom Structured Concurrency.
+     * Tick callback, run on the clock thread.
      */
     private void onTick(TickEvent tick) {
         if (tickHook != null) {
             try {
                 tickHook.accept(tick);
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                System.err.println("[Engine] Error in tick hook: " + e);
             }
         }
 
         List<NoteEvent> tickEvents = new ArrayList<>();
-
-        // Structured multi-voice parallel evaluation using Project Loom Virtual Threads
-        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            List<java.util.concurrent.Future<List<NoteEvent>>> futures = new ArrayList<>(voices.size());
-
-            for (VoiceGenerator voice : voices) {
-                futures.add(executor.submit(() -> voice.onTick(tick)));
+        for (VoiceGenerator voice : voices) {
+            try {
+                tickEvents.addAll(voice.onTick(tick));
+            } catch (Exception e) {
+                System.err.println("[Engine] Error in voice " + voice.voiceType() + ": " + e);
             }
-
-            for (var future : futures) {
-                tickEvents.addAll(future.get());
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return;
-        } catch (Exception e) {
-            System.err.println("[Engine] Error in voice orchestration: " + e.getMessage());
-            return;
         }
 
-        // Dispatch all generated note events
         for (NoteEvent event : tickEvents) {
             dispatchNoteEvent(event, tick.bpm());
         }
     }
 
     /**
-     * Dispatches NOTE_ON immediately and schedules NOTE_OFF via an ephemeral Virtual Thread.
+     * Sends the note (one NOTE_ON through {@link OutputPort#send}) and schedules its NOTE_OFF.
      */
     private void dispatchNoteEvent(NoteEvent event, double bpm) {
         if (event.isRest()) return;
 
-        // 1. Send outbound event & NOTE_ON
-        outputPort.send(event);
-        outputPort.noteOn(event.channel(), event.pitch(), event.velocity());
+        int key = event.channel() * 128 + event.pitch().midiNumber();
+        long generation;
 
-        // 2. Schedule asynchronous NOTE_OFF in a lightweight Virtual Thread
-        long durationNanos = event.duration().toNanos(bpm);
+        keyLock.lock();
+        try {
+            if (keySounding[key]) {
+                // Retrigger: release the previous note now; its pending NOTE_OFF becomes stale.
+                outputPort.noteOff(event.channel(), event.pitch());
+            }
+            generation = ++keyGeneration[key];
+            keySounding[key] = true;
+            outputPort.send(event);
+        } finally {
+            keyLock.unlock();
+        }
 
-        // Standard MIDI articulation: note gate length is ~92% of nominal duration to prevent overlap
-        long gateNanos = Math.round(durationNanos * 0.92);
+        long gateNanos = Math.round(event.duration().toNanos(bpm) * GATE_RATIO);
 
         Thread.ofVirtual()
             .name("note-off-" + event.channel() + "-" + event.pitch().midiNumber())
             .start(() -> {
                 LockSupport.parkNanos(gateNanos);
-                outputPort.noteOff(event.channel(), event.pitch());
+                releaseIfCurrent(event, key, generation);
             });
+    }
+
+    private void releaseIfCurrent(NoteEvent event, int key, long generation) {
+        keyLock.lock();
+        try {
+            if (keySounding[key] && keyGeneration[key] == generation) {
+                keySounding[key] = false;
+                outputPort.noteOff(event.channel(), event.pitch());
+            }
+        } finally {
+            keyLock.unlock();
+        }
     }
 
     public void setBpm(double newBpm) {
@@ -142,15 +159,29 @@ public final class ReactivePolyphonicEngine implements AutoCloseable {
         return clock.isRunning();
     }
 
+    /**
+     * Stops the clock (waiting for the current tick), then silences every channel.
+     */
     public void stop() {
         clock.stop();
-        outputPort.allNotesOff();
+        keyLock.lock();
+        try {
+            java.util.Arrays.fill(keySounding, false);
+            outputPort.allNotesOff();
+        } finally {
+            keyLock.unlock();
+        }
         System.out.println("[Engine] Engine stopped. Sent All Notes Off.");
     }
 
+    /**
+     * Stops the engine and closes the output port. Safe to call more than once.
+     */
     @Override
     public void close() {
-        stop();
-        outputPort.close();
+        if (closed.compareAndSet(false, true)) {
+            stop();
+            outputPort.close();
+        }
     }
 }

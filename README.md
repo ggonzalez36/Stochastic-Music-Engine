@@ -1,10 +1,10 @@
 # Stochastic Music Engine (Java, Markov Chains, MIDI)
 
-An algorithmic music generator written in Java 21. It learns note transitions from small built-in corpora with **order-2 Markov chains**, samples the next note in $O(1)$ with **Vose's alias method**, sequences four voices (lead, bass, pads, drums) on virtual threads with a drift-compensated clock, and sends the result as **MIDI** to the Java software synthesizer or to a DAW (Ableton Live, Logic Pro, Reaper, FL Studio, Bitwig) through a virtual MIDI port. The code follows **Domain-Driven Design (DDD)** naming and a **ports-and-adapters (hexagonal)** design, so composition logic is independent from MIDI output.
+An algorithmic music generator written in Java 25. It learns note transitions from small built-in corpora with **order-2 Markov chains**, samples the next note in $O(1)$ with **Vose's alias method**, sequences four voices (lead, bass, pads, drums) on a drift-free clock with virtual-thread note-offs, and sends the result as **MIDI** to the Java software synthesizer or to a DAW (Ableton Live, Logic Pro, Reaper, FL Studio, Bitwig) through a virtual MIDI port. The code follows **Domain-Driven Design (DDD)** naming and a **ports-and-adapters (hexagonal)** design, so composition logic is independent from MIDI output.
 
 > **Scope:** personal hobby/learning project; the training corpora are small hand-written note sequences.
 > - **Implemented:** order-2 Markov chain with backoff to order-1 and a global prior, Vose's alias sampler, immutable value objects (Java records), a park-then-spin precision clock on an absolute timeline, four voice generators with an 8-section song conductor, virtual-thread note scheduling, and MIDI / logging / composite output adapters. Mathematical checks live in `VerificationTest.java`, a `main`-based verification program (not a JUnit suite).
-> - **Not measured:** timing accuracy depends on the OS scheduler and MIDI driver; the logging adapter reports observed jitter, but no results are published.
+> - **Measured (one Windows 10 desktop, JDK 25, 60 s headless run, MIDI driver not included):** clock jitter per tick has a median of about 10 µs, p99 about 4 ms and max about 8 ms. The tail comes from the OS preempting the clock thread; a wider spin window did not reduce it. Live timing therefore depends on the OS scheduler and the MIDI driver. The logging adapter prints the average and maximum jitter of each run on exit.
 > - **Planned:** JUnit tests and CI with `mvn verify`, and the genre libraries described in the [Roadmap](#6-roadmap-upcoming-sound-libraries--genre-expansions).
 
 ---
@@ -28,7 +28,7 @@ An algorithmic music generator written in Java 21. It learns note transitions fr
                                       |         POLYPHONIC ENGINE & LOOM            |
                                       |  * Drift-Free Timeline Reference             |
                                       |  * PrecisionClock (LockSupport + SpinWait)  |
-                                      |  * Virtual Thread Voice Orchestration       |
+                                      |  * Virtual-Thread Note-Off Scheduling       |
                                       |  * Macro-Arrangement Song Conductor         |
                                       +----------------------+----------------------+
                                                              |
@@ -82,15 +82,18 @@ An algorithmic music generator written in Java 21. It learns note transitions fr
 1. **Precision Clock (`PrecisionClock`)**:
    - **No `Thread.sleep()`**: Avoids coarse OS sleep quantization, which can add milliseconds of jitter on common schedulers.
    - **Drift-Free Timeline**: Operates on an absolute timeline reference ($t_k = t_0 + k \cdot \Delta t_{\text{tick}}$). Processing latency on tick $k$ does not propagate to tick $k+1$.
-   - **Hybrid Park/Spin**: Employs `LockSupport.parkNanos()` for the coarse interval, followed by a short `Thread.onSpinWait()` loop during the final 150 microseconds to get closer to the scheduled timestamp.
+   - **Hybrid Park/Spin**: Employs `LockSupport.parkNanos()` for the coarse interval, followed by a `Thread.onSpinWait()` loop during the final 2 ms, because OS timers (notably on Windows) overshoot a park by up to several milliseconds. This costs about 2% of one core.
+   - **Dedicated platform thread**: The clock loop runs on a max-priority platform thread. A parked virtual thread is resumed through the shared ForkJoinPool scheduler; in the same 60 s test that measured p99 15 ms and max 40 ms, against 4 ms and 8 ms for the platform thread.
 
-2. **Polyphonic Orchestration with Virtual Threads (Project Loom, Java 21)**:
-   - Concurrently evaluates multiple independent voices on every tick:
+2. **Polyphonic Orchestration**:
+   - Evaluates the voices in order on every tick, on the clock thread. Each voice does O(1) work per tick, so this is cheaper and more predictable than forking threads per tick:
      - **Voice 1 (Acid 303 Lead / Pluck Arp)**: MIDI Channel 1 (index 0). D Phrygian / Minor sequences with squelch accents and progressive 16-bar filter sweeps.
      - **Voice 2 (Heavy Rolling 16th Bass & Sub-Rumble)**: MIDI Channel 2 (index 1). Relentless galloping 16th motor with kick sidechaining and offbeat 8th drives.
      - **Voice 3 (Industrial Rave Stabs & Dark Drones)**: MIDI Channel 3 (index 2). Sharp syncopated rave stabs during drops and sustained dark pads during breakdowns.
      - **Voice 4 (Crushing 909 Techno Drums)**: MIDI Channel 10 (index 9). Punchy 4-on-the-floor kick, kick sub-rumble, searing offbeat 909 open hi-hat, layered claps, and ride cymbals.
-   - **Asynchronous Note-Offs**: Each active note starts a short-lived virtual thread that parks for the note duration before sending `NOTE_OFF`, which keeps scheduling simple without a separate timing queue.
+   - **Asynchronous Note-Offs**: Each active note starts a short-lived virtual thread that parks for the note's gate length (92% of its duration) before sending `NOTE_OFF`, which keeps scheduling simple without a separate timing queue.
+   - **Retrigger safety**: The engine tracks which keys (channel + pitch) are sounding. A key that is retriggered while still sounding is released first and its pending `NOTE_OFF` is cancelled, so a late `NOTE_OFF` can never cut a newer note of the same pitch.
+   - **16th-note grid at any PPQ**: Voices read `TickEvent.sixteenthInBar()`, so a PPQ that is a multiple of 4 (4, 8, 24, 96) plays the same patterns.
 
 ---
 
@@ -165,8 +168,8 @@ Stochastic-Music-Engine/
 ## 4. Compilation & Execution
 
 ### Prerequisites
-- **JDK 21 or newer** (e.g. Eclipse Temurin or Amazon Corretto). The Maven build compiles with `--release 21`; the code uses Java 21 features (records, virtual threads) and no newer language features.
-- The Windows scripts (`build.bat`, `run.bat`) look for a local JDK 25 at `C:\Program Files\Java\jdk-25.0.4.1\` and otherwise use `java`/`javac` from `PATH`. `build.bat` compiles with `--release 25`, so it needs JDK 25; with JDK 21, use Maven.
+- **JDK 25 or newer** (e.g. Eclipse Temurin or Amazon Corretto). Both Maven and the scripts compile with `--release 25`. The code uses unnamed variables (`_`), which became final in Java 22, so it does not compile on JDK 21.
+- The Windows scripts (`build.bat`, `run.bat`) look for a local JDK 25 at `C:\Program Files\Java\jdk-25.0.4.1\` and otherwise use `java`/`javac` from `PATH`.
 
 ### Option 1: One-Click Execution (Windows)
 Double-click **`run.bat`** in the project root, or execute from PowerShell / CMD:
@@ -177,6 +180,9 @@ Double-click **`run.bat`** in the project root, or execute from PowerShell / CMD
 # Timed sample playback (e.g., 30 or 60 seconds):
 .\run.bat 30
 .\run.bat 60
+
+# Print every NOTE_ON / NOTE_OFF (adds console I/O to the clock thread, so timing gets worse):
+.\run.bat 30 --verbose
 ```
 
 ### Option 2: Run with Maven

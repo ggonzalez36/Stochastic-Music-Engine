@@ -45,7 +45,12 @@ public final class PadVoiceGenerator implements VoiceGenerator {
 
     @Override
     public List<NoteEvent> onTick(TickEvent tick) {
-        int stepInBar = (int) (tick.tickIndex() % (tick.ppq() * 4));
+        // Follow the arrangement: the HUD's PADS MUTED/ACTIVE state comes from the same check.
+        if (conductor != null && !conductor.isPadActive(tick.tickIndex(), tick.ppq())) {
+            return List.of();
+        }
+
+        int stepInBar = tick.sixteenthInBar();
         SongSection section = (conductor != null)
             ? conductor.currentSection(tick.tickIndex(), tick.ppq())
             : SongSection.DROP_1;
@@ -83,7 +88,7 @@ public final class PadVoiceGenerator implements VoiceGenerator {
         }
 
         ThreadLocalRandom random = ThreadLocalRandom.current();
-        // 50% chance to stab for rhythmic syncopation
+        // 60% chance to stab, for rhythmic syncopation
         if (random.nextDouble() > 0.60) {
             return List.of();
         }

@@ -7,34 +7,38 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 
 /**
- * Microsecond-precision sequencer clock powered by Java 21 Project Loom.
+ * Sequencer clock with a drift-free absolute timeline.
  *
- * <p>Employs an absolute mathematical timeline reference (drift-free accumulator)
- * coupled with a hybrid sleep strategy:
+ * <p>Tick {@code k} is scheduled at {@code t0 + sum(tickLength)}, so processing latency on one
+ * tick never accumulates into the next. Waiting is hybrid:
  * <ol>
- *     <li>{@link LockSupport#parkNanos(long)} for the bulk coarse wait, freeing CPU cores.</li>
- *     <li>Short {@link Thread#onSpinWait()} spin-loop during the final 100 microseconds to eliminate
- *         OS scheduler quantum jitter and thread unparking latency.</li>
+ *     <li>{@link LockSupport#parkNanos(long)} for the bulk of the wait, freeing the CPU.</li>
+ *     <li>A {@link Thread#onSpinWait()} loop for the final {@value #PARK_THRESHOLD_NANOS} ns, because
+ *         OS timers (notably on Windows) overshoot a park by up to several milliseconds.</li>
  * </ol>
- * Strictly avoids {@link Thread#sleep(long)}, ensuring zero timing drift across indefinite playback.
+ *
+ * <p>The loop runs on a dedicated max-priority <em>platform</em> thread. A parked virtual thread is
+ * resumed through the shared ForkJoinPool scheduler; on Windows that measured a p99 jitter of
+ * several milliseconds, against about 0.3 ms for a platform thread with a 2 ms spin window.
  */
 public final class PrecisionClock implements AutoCloseable {
 
-    private static final long PARK_THRESHOLD_NANOS = 150_000L; // 150 microseconds spin margin
+    /** Final spin window. Costs about 2 ms of one core per tick (~2% at 133 BPM, PPQ 4). */
+    static final long PARK_THRESHOLD_NANOS = 2_000_000L;
 
     private final AtomicReference<Double> bpmReference;
     private final int ppq;
     private final Consumer<TickEvent> tickListener;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
-    private Thread clockThread;
+    private volatile Thread clockThread;
     private long startNanos;
     private long tickCounter = 0;
 
     /**
      * @param initialBpm   Initial tempo in beats per minute (e.g. 130.0).
      * @param ppq          Pulses per quarter note (e.g. 4 for 16th-note ticks, or 24/96 for higher resolution).
-     * @param tickListener Reactive listener invoked on every clock tick.
+     * @param tickListener Listener invoked on every clock tick, on the clock thread.
      */
     public PrecisionClock(double initialBpm, int ppq, Consumer<TickEvent> tickListener) {
         if (initialBpm <= 0.0) throw new IllegalArgumentException("BPM must be positive: " + initialBpm);
@@ -45,30 +49,32 @@ public final class PrecisionClock implements AutoCloseable {
     }
 
     /**
-     * Spawns the dedicated precision clock loop inside a Project Loom Virtual Thread.
+     * Starts the clock loop on a dedicated max-priority platform thread.
      */
     public synchronized void start() {
         if (running.compareAndSet(false, true)) {
             this.tickCounter = 0;
             this.startNanos = System.nanoTime();
 
-            this.clockThread = Thread.ofVirtual()
-                .name("loom-precision-clock")
+            this.clockThread = Thread.ofPlatform()
+                .name("precision-clock")
+                .daemon(true)
+                .priority(Thread.MAX_PRIORITY)
                 .start(this::runClockLoop);
         }
     }
 
     private void runClockLoop() {
-        long currentNanosPerTick = computeNanosPerTick(bpmReference.get(), ppq);
         long targetNanos = startNanos;
 
         while (running.get() && !Thread.currentThread().isInterrupted()) {
             double currentBpm = bpmReference.get();
-            currentNanosPerTick = computeNanosPerTick(currentBpm, ppq);
-            targetNanos += currentNanosPerTick;
+            targetNanos += computeNanosPerTick(currentBpm, ppq);
 
-            // Wait until targetNanos with hybrid coarse-park / fine-spin
             waitAccurate(targetNanos);
+            if (!running.get()) {
+                break;
+            }
 
             long actualNanos = System.nanoTime();
             TickEvent event = new TickEvent(tickCounter++, targetNanos, actualNanos, currentBpm, ppq);
@@ -76,13 +82,13 @@ public final class PrecisionClock implements AutoCloseable {
             try {
                 tickListener.accept(event);
             } catch (Throwable t) {
-                System.err.println("[PrecisionClock] Error in tick listener: " + t.getMessage());
+                System.err.println("[PrecisionClock] Error in tick listener: " + t);
             }
         }
     }
 
     /**
-     * Hybrid wait: parks virtual thread until within safety window, then spins with CPU hints.
+     * Hybrid wait: parks until within the spin window, then spins with CPU hints.
      */
     private void waitAccurate(long targetNanos) {
         while (running.get()) {
@@ -92,10 +98,8 @@ public final class PrecisionClock implements AutoCloseable {
             }
 
             if (remainingNanos > PARK_THRESHOLD_NANOS) {
-                // Park virtual thread for the bulk of remaining time
                 LockSupport.parkNanos(remainingNanos - PARK_THRESHOLD_NANOS);
             } else {
-                // Microsecond fine alignment using CPU hint
                 Thread.onSpinWait();
             }
         }
@@ -106,7 +110,7 @@ public final class PrecisionClock implements AutoCloseable {
     }
 
     /**
-     * Dynamically updates the tempo in real time without stopping the sequencer.
+     * Updates the tempo in real time without stopping the sequencer.
      */
     public void setBpm(double newBpm) {
         if (newBpm <= 0.0) throw new IllegalArgumentException("BPM must be positive: " + newBpm);
@@ -121,10 +125,24 @@ public final class PrecisionClock implements AutoCloseable {
         return running.get();
     }
 
-    public synchronized void stop() {
-        if (running.compareAndSet(true, false)) {
-            if (clockThread != null) {
-                clockThread.interrupt();
+    /**
+     * Stops the clock and waits (up to one second) for the in-flight tick to finish, so callers can
+     * send "all notes off" afterwards without a late NOTE_ON slipping through.
+     */
+    public void stop() {
+        Thread thread;
+        synchronized (this) {
+            if (!running.compareAndSet(true, false)) {
+                return;
+            }
+            thread = clockThread;
+        }
+        if (thread != null && thread != Thread.currentThread()) {
+            thread.interrupt();
+            try {
+                thread.join(1_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
         }
     }

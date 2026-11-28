@@ -136,6 +136,11 @@ public final class JavaSoundMidiAdapter implements OutputPort {
 
     @Override
     public void allNotesOff() {
+        if (closed.get()) return;
+        sendAllNotesOff();
+    }
+
+    private void sendAllNotesOff() {
         for (int ch = 0; ch < 16; ch++) {
             try {
                 ShortMessage cc123 = new ShortMessage();
@@ -157,7 +162,7 @@ public final class JavaSoundMidiAdapter implements OutputPort {
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
-            allNotesOff();
+            sendAllNotesOff();
             if (midiReceiver != null) {
                 midiReceiver.close();
             }

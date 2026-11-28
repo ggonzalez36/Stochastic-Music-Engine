@@ -66,9 +66,9 @@ public final class BassVoiceGenerator implements VoiceGenerator {
             return List.of();
         }
 
-        int barStep = (int) (tick.tickIndex() % PEAK_TECHNO_GRID.length);
+        int barStep = tick.sixteenthInBar();
 
-        if (!PEAK_TECHNO_GRID[barStep]) {
+        if (barStep < 0 || !PEAK_TECHNO_GRID[barStep]) {
             // Kick step: sub-bass glue pulse
             return List.of();
         }

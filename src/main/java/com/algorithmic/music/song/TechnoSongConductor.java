@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class TechnoSongConductor {
 
-    public static final String TRACK_TITLE = "Aethelgard - Echoes of Eternity (Original Melodic Techno Mix)";
+    public static final String TRACK_TITLE = "Aethelgard - Warehouse Protocol (Peak-Time Acid Techno Mix)";
     public static final int TOTAL_SONG_BARS = 192;
 
     private final AtomicLong lastReportedBar = new AtomicLong(-1);

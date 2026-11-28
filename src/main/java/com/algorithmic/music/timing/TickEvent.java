@@ -39,6 +39,20 @@ public record TickEvent(
     }
 
     /**
+     * Index of the 16th-note step within the current 4/4 bar, in {@code [0..15]}, or {@code -1}
+     * when this tick falls between 16th-note boundaries (possible when {@code ppq > 4}).
+     * Lets step-sequenced voices work at any PPQ instead of assuming one tick per 16th.
+     */
+    public int sixteenthInBar() {
+        long tickInBar = tickIndex % (ppq * 4L);
+        long scaled = tickInBar * 4;
+        if (scaled % ppq != 0) {
+            return -1;
+        }
+        return (int) (scaled / ppq);
+    }
+
+    /**
      * Checks if this tick falls on a quarter-note downbeat (quarter beat boundary).
      */
     public boolean isDownbeat() {

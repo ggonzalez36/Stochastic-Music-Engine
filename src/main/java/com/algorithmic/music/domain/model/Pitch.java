@@ -40,7 +40,13 @@ public record Pitch(int midiNumber) implements Comparable<Pitch> {
         if (noteIndex == -1) {
             throw new IllegalArgumentException("Unknown note name: " + noteName);
         }
-        int midi = (octave + 1) * 12 + noteIndex;
+        // Cb and B# cross the octave boundary: Cb4 is B3, B#3 is C4 (scientific pitch notation).
+        int octaveShift = switch (cleanName) {
+            case "CB" -> -1;
+            case "B#" -> 1;
+            default -> 0;
+        };
+        int midi = (octave + 1 + octaveShift) * 12 + noteIndex;
         return of(midi);
     }
 

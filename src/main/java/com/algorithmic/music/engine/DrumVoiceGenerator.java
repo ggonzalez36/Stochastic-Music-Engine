@@ -51,7 +51,10 @@ public final class DrumVoiceGenerator implements VoiceGenerator {
 
     @Override
     public List<NoteEvent> onTick(TickEvent tick) {
-        int stepInBar = (int) (tick.tickIndex() % (tick.ppq() * 4)); // 0..15 in a 16-tick bar
+        int stepInBar = tick.sixteenthInBar(); // 0..15 on the 16th-note grid, -1 between steps
+        if (stepInBar < 0) {
+            return List.of();
+        }
         List<NoteEvent> events = new ArrayList<>(5);
         ThreadLocalRandom random = ThreadLocalRandom.current();
 
@@ -60,7 +63,7 @@ public final class DrumVoiceGenerator implements VoiceGenerator {
         boolean snareRiser = (conductor != null) && conductor.isSnareRiserActive(tick.tickIndex(), tick.ppq());
 
         // 1. Crushing 909 Kick: 4-on-the-floor
-        boolean isKickStep = (stepInBar % tick.ppq()) == 0;
+        boolean isKickStep = (stepInBar % 4) == 0;
         if (isKickStep && kickAllowed) {
             events.add(new NoteEvent(
                 voiceType(),
