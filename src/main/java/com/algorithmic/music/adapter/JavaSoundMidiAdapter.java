@@ -135,6 +135,18 @@ public final class JavaSoundMidiAdapter implements OutputPort {
     }
 
     @Override
+    public void controlChange(int channel, int controller, int value) {
+        if (closed.get()) return;
+        try {
+            midiReceiver.send(new ShortMessage(ShortMessage.CONTROL_CHANGE, channel, controller, value), -1);
+        } catch (Exception e) {
+            if (!closed.get()) {
+                System.err.println("[JavaSoundMidiAdapter] Error sending CC: " + e.getMessage());
+            }
+        }
+    }
+
+    @Override
     public void allNotesOff() {
         if (closed.get()) return;
         sendAllNotesOff();

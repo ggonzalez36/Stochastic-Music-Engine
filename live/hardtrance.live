@@ -1,0 +1,12 @@
+# Hard trance: off-beat bass with octave jumps, driving riff, off-beat stabs.
+bpm 148
+key F# minor
+quantize 1
+
+kick   x... x... x... x...                  vel 127
+clap   .... X... .... X...                  vel 116
+hat    xxXx xxXx xxXx xxXx                  vel 72
+ohat   ..X. ..X. ..X. ..X.                  vel 100
+bass   ..x. ..x. ..x. ..x.                  notes 0 7           oct 1  vel 104  len 1.6
+riff   xxXx xxXx xxXx xxXx                  notes 0 4 7 4 0 4 6 4 5 4 2 4  oct 4  vel 100  cc 74 lfo 8 50 120
+stab   ..x. ..x. ..x. ..x.                  chords i VI VII i oct 4 vel 96

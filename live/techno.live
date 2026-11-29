@@ -1,0 +1,14 @@
+# Peak-time techno groove. Edit any line and save: it plays from the next bar.
+# Try: uncomment the stab, change the riff notes, set quantize 4 for smoother changes.
+bpm 132
+key F minor
+quantize 1
+
+kick   x... x... x... x...
+clap   .... x... .... x...                  vel 110
+hat    xoxo Xoxo xoxo Xoxo                  vel 76
+ohat   ..x. ..x. ..x. ..x.                  vel 90
+perc   ...x ..x. .x.. x..o                  vel 78  prob 0.85
+rumble .x__ .x__ .x__ .x__                  notes 0             oct 1  vel 92
+riff   x..x ..x. x..x .x..                  notes 0 3 0 5 3 7   oct 3  len 1.5  cc 74 lfo 16 40 115
+# stab ...x .... ..x. ....                  chords i i VI VII   oct 4  vel 96

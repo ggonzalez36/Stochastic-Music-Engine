@@ -163,6 +163,7 @@ public final class ReactivePolyphonicEngine implements AutoCloseable {
      * Stops the clock (waiting for the current tick), then silences every channel.
      */
     public void stop() {
+        boolean wasRunning = clock.isRunning();
         clock.stop();
         keyLock.lock();
         try {
@@ -171,7 +172,9 @@ public final class ReactivePolyphonicEngine implements AutoCloseable {
         } finally {
             keyLock.unlock();
         }
-        System.out.println("[Engine] Engine stopped. Sent All Notes Off.");
+        if (wasRunning) {
+            System.out.println("[Engine] Engine stopped. Sent All Notes Off.");
+        }
     }
 
     /**

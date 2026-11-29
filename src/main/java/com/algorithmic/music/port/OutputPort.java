@@ -38,6 +38,17 @@ public interface OutputPort extends AutoCloseable {
      */
     void allNotesOff();
 
+    /**
+     * Sends a control change (for example CC 74 filter cutoff). Adapters that cannot render
+     * controllers may ignore it.
+     *
+     * @param channel    Zero-based channel index [0..15].
+     * @param controller Controller number [0..127].
+     * @param value      Controller value [0..127].
+     */
+    default void controlChange(int channel, int controller, int value) {
+    }
+
     @Override
     void close();
 }
