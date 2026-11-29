@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.random.RandomGenerator;
 
 /**
  * Implementation of Vose's Alias Method for O(1) time sampling from a discrete probability distribution.
@@ -112,11 +113,18 @@ public final class AliasMethod<T> {
      * @return Stochastically selected item.
      */
     public T sample() {
+        return sample(ThreadLocalRandom.current());
+    }
+
+    /**
+     * Samples an item in O(1) time from the given generator. Passing a seeded generator makes the
+     * sequence of samples reproducible, which offline rendering relies on.
+     */
+    public T sample(RandomGenerator random) {
         if (size == 1) {
             return items.getFirst();
         }
 
-        ThreadLocalRandom random = ThreadLocalRandom.current();
         int column = random.nextInt(size);
         boolean coinToss = random.nextDouble() < probabilities[column];
 

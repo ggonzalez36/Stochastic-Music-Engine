@@ -16,3 +16,6 @@ Thumbs.db
 
 # Log files
 *.log
+
+# Rendered tracks (MIDI, sheets, previews)
+output/
