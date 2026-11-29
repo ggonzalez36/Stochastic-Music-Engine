@@ -1,0 +1,13 @@
+# Uplifting trance: rolling bass, pluck arp and a supersaw trance gate on Am - F - C - G.
+bpm 138
+key A minor
+quantize 4
+
+kick   x... x... x... x...                  vel 120
+clap   .... x... .... x...                  vel 108
+hat    x.x. x.x. x.x. x.xo                  vel 70
+ohat   ..X. ..X. ..X. ..X.                  vel 96
+bass   .xxx .xxx .xxx .xxx                  roots i VI III VII  bars 2  oct 1  vel 98
+arp    xxxx xxxx xxxx xxxx                  arp i VI III VII  bars 2  oct 4  vel 82  len 0.6
+gate   xx.x x.xx .xx. x.xx                  chords i VI III VII bars 2 oct 4 vel 92 len 0.8
+# lead x..x ..x. x..x ..x.                  notes 4 4 5 4 2 2 4 2  oct 4  len 2  vel 104

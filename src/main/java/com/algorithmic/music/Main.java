@@ -22,7 +22,7 @@ import java.util.List;
  *
  * <p>Genre: Peak-Time / Warehouse Driving Techno (Drumcode / Charlotte de Witte / Bodzin / Alignment aesthetic).
  * Key: D Phrygian / Industrial Dark Minor (133.0 BPM | 4/4 meter).
- * Concurrency: Java 25 LTS Project Loom Virtual Threads.
+ * Concurrency: platform-thread precision clock, virtual-thread note-offs (Java 25 LTS).
  */
 public final class Main {
 
@@ -30,10 +30,24 @@ public final class Main {
     private static final int PPQ = 4; // 4 ticks per beat = 16th-note sequencer grid
 
     public static void main(String[] args) {
+        // Arguments: [seconds] [--verbose], in any order.
+        long durationSeconds = -1;
+        boolean verbose = false;
+        for (String arg : args) {
+            if (arg.equalsIgnoreCase("--verbose") || arg.equalsIgnoreCase("-v")) {
+                verbose = true;
+            } else if (arg.matches("\\d+")) {
+                durationSeconds = Long.parseLong(arg);
+            } else {
+                System.err.println("[Main] Ignoring unknown argument: " + arg);
+            }
+        }
+
         printBanner();
 
         System.out.println(">>> [1/4] INITIALIZING HEXAGONAL OUTPUT ADAPTERS...");
-        LoggingOutputAdapter loggingAdapter = new LoggingOutputAdapter(true);
+        // Per-note tracing prints from the clock thread and adds timing jitter: off unless --verbose.
+        LoggingOutputAdapter loggingAdapter = new LoggingOutputAdapter(verbose);
         OutputPort midiAdapter;
 
         try {
@@ -95,7 +109,10 @@ public final class Main {
             PPQ,
             polyphonicVoices,
             compositePort,
-            conductor::onTick
+            tick -> {
+                loggingAdapter.recordJitter(tick.jitterNanos());
+                conductor.onTick(tick);
+            }
         );
 
         // Clean shutdown hook to prevent hung MIDI notes and close audio resources on SIGINT
@@ -116,15 +133,6 @@ public final class Main {
 
         engine.start();
 
-        // Optional timed demo mode or infinite stream
-        long durationSeconds = -1;
-        if (args.length > 0) {
-            try {
-                durationSeconds = Long.parseLong(args[0].replaceAll("[^0-9]", ""));
-            } catch (Exception ignored) {
-            }
-        }
-
         if (durationSeconds > 0) {
             System.out.printf(">>> [DEMO MODE] Running live Peak-Time Techno stream for %d seconds...%n", durationSeconds);
             java.util.concurrent.locks.LockSupport.parkNanos(durationSeconds * 1_000_000_000L);
@@ -142,13 +150,13 @@ public final class Main {
     }
 
     private static void printBanner() {
-        System.out.println("""
+        System.out.printf("""
             =====================================================================================
              PEAK-TIME ACID TECHNO GENERATIVE ENGINE - JAVA 25 LTS & PROJECT LOOM
-             TRACK: "Aethelgard - Warehouse Protocol" (Peak-Time Acid Techno Mix)
-             Key: D Phrygian | 133.0 BPM | Heavy 909 Kick & Sub-Rumble | 303 Acid Sequences
+             TRACK: "%s"
+             Key: D Phrygian | %.1f BPM | Heavy 909 Kick & Sub-Rumble | 303 Acid Sequences
              Domain-Driven Design (DDD) & Hexagonal Architecture
             =====================================================================================
-            """);
+            %n""", TechnoSongConductor.TRACK_TITLE, DEFAULT_BPM);
     }
 }

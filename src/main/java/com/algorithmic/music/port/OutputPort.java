@@ -11,7 +11,8 @@ import com.algorithmic.music.domain.model.Velocity;
 public interface OutputPort extends AutoCloseable {
 
     /**
-     * Dispatches a scheduled musical note event.
+     * Starts a scheduled note: adapters emit exactly one NOTE_ON for it. Callers use either this
+     * method or {@link #noteOn}, never both for the same note, or the note is triggered twice.
      */
     void send(NoteEvent event);
 
@@ -36,6 +37,17 @@ public interface OutputPort extends AutoCloseable {
      * Sends panic / All Notes Off (CC 123) control change across all 16 MIDI channels.
      */
     void allNotesOff();
+
+    /**
+     * Sends a control change (for example CC 74 filter cutoff). Adapters that cannot render
+     * controllers may ignore it.
+     *
+     * @param channel    Zero-based channel index [0..15].
+     * @param controller Controller number [0..127].
+     * @param value      Controller value [0..127].
+     */
+    default void controlChange(int channel, int controller, int value) {
+    }
 
     @Override
     void close();

@@ -1,0 +1,12 @@
+# Acid techno: a 303 line with accents (X), holds (_) and a squelching filter LFO.
+# Route ch 1 to a TB-303 emulation; CC 74 = cutoff, CC 71 = resonance.
+bpm 138
+key E phrygian
+quantize 1
+
+kick   x... x... x... x...
+clap   .... x... .... x...                  vel 112
+hat    xxXx xxXx xxXx xxXx                  vel 68
+ohat   ..x. ..x. ..x. ..x.                  vel 94
+acid   xx.X x_xx .xXx x.xX                  notes 0 0 7 1 0 3 4 0 6 1   oct 2  len 0.6  vel 88  cc 74 lfo 4 25 120  cc 71 96
+sub    ..x. ..x. ..x. ..x.                  notes 0             oct 1  vel 100

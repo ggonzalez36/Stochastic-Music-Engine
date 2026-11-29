@@ -59,6 +59,17 @@ public final class CompositeOutputAdapter implements OutputPort {
     }
 
     @Override
+    public void controlChange(int channel, int controller, int value) {
+        for (OutputPort p : ports) {
+            try {
+                p.controlChange(channel, controller, value);
+            } catch (Exception e) {
+                System.err.println("[CompositeOutputAdapter] Error in port.controlChange: " + e.getMessage());
+            }
+        }
+    }
+
+    @Override
     public void allNotesOff() {
         for (OutputPort p : ports) {
             try {

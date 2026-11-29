@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.random.RandomGenerator;
 
 /**
  * Encapsulates the stochastic transition distribution from a given context state.
@@ -45,13 +46,23 @@ public final class TransitionDistribution<T> {
      * Samples the next state according to the learned empirical probabilities in O(1) time.
      */
     public T sample() {
+        return sampler().sample();
+    }
+
+    /** Samples with the given generator, for reproducible sequences. */
+    public T sample(RandomGenerator random) {
+        return sampler().sample(random);
+    }
+
+    private AliasMethod<T> sampler() {
         if (!compiled.get() || aliasSampler == null) {
             compile();
         }
-        if (aliasSampler == null) {
+        AliasMethod<T> sampler = aliasSampler;
+        if (sampler == null) {
             throw new IllegalStateException("TransitionDistribution is empty and cannot be sampled");
         }
-        return aliasSampler.sample();
+        return sampler;
     }
 
     public boolean isEmpty() {

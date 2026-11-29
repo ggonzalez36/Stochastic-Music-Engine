@@ -11,20 +11,18 @@
 
     <name>Reactive Stochastic Music Engine</name>
     <description>
-        High-performance, reactive stochastic algorithmic composition engine in Java 21 LTS.
-        Features Order-2 Markov Chains, Vose's Alias Method, microsecond-accurate Loom Precision Clock,
-        and Hexagonal Architecture with native MIDI and tracing adapters.
+        Stochastic algorithmic composition engine in Java 25: order-2 Markov chains, Vose's alias
+        method, a drift-free precision clock, and ports-and-adapters MIDI and tracing output.
     </description>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
+        <!-- Java 25 (LTS): the code uses unnamed variables (`_`), final since Java 22. -->
         <maven.compiler.release>25</maven.compiler.release>
     </properties>
 
     <dependencies>
-        <!-- Zero external dependencies: Pure Java 21 Standard Library & javax.sound.midi -->
+        <!-- Zero external dependencies: Java standard library and javax.sound.midi only -->
     </dependencies>
 
     <build>
@@ -34,9 +32,8 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration>
-                    <release>21</release>
+                    <release>${maven.compiler.release}</release>
                     <compilerArgs>
-                        <arg>--enable-preview</arg>
                         <arg>-Xlint:all</arg>
                     </compilerArgs>
                 </configuration>
@@ -47,7 +44,6 @@
                 <version>3.2.0</version>
                 <configuration>
                     <mainClass>com.algorithmic.music.Main</mainClass>
-                    <commandlineArgs>--enable-preview</commandlineArgs>
                 </configuration>
             </plugin>
             <plugin>

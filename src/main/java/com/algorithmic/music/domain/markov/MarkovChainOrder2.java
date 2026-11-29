@@ -2,12 +2,12 @@ package com.algorithmic.music.domain.markov;
 
 import com.algorithmic.music.domain.model.TransitionState;
 
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.random.RandomGenerator;
 
 /**
  * High-performance Order-2 Markov Chain (Cadena de Markov de Orden 2).
@@ -107,23 +107,32 @@ public final class MarkovChainOrder2<T> {
      * @return Stochastically sampled next state S_t.
      */
     public T next(TransitionState<T> context) {
+        return next(context, ThreadLocalRandom.current());
+    }
+
+    /**
+     * Same as {@link #next(TransitionState)} but draws from the given generator, so a seeded
+     * generator reproduces the same melody every time.
+     */
+    public T next(TransitionState<T> context, RandomGenerator random) {
         Objects.requireNonNull(context, "context must not be null");
+        Objects.requireNonNull(random, "random must not be null");
 
         // Level 2: Order-2 context lookup
         TransitionDistribution<T> dist2 = order2Transitions.get(context);
         if (dist2 != null && !dist2.isEmpty()) {
-            return dist2.sample();
+            return dist2.sample(random);
         }
 
         // Level 1: Order-1 backoff using stateB (S_{t-1})
         TransitionDistribution<T> dist1 = order1Transitions.get(context.stateB());
         if (dist1 != null && !dist1.isEmpty()) {
-            return dist1.sample();
+            return dist1.sample(random);
         }
 
         // Level 0: Global prior vocabulary backoff
         if (!priorVocabularyDistribution.isEmpty()) {
-            return priorVocabularyDistribution.sample();
+            return priorVocabularyDistribution.sample(random);
         }
 
         throw new IllegalStateException("Markov Chain has not been trained on any vocabulary");

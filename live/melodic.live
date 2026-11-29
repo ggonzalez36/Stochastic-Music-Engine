@@ -1,0 +1,13 @@
+# Melodic techno: rolling bass on the chord roots, filtered arp, warm pads.
+bpm 124
+key D minor
+quantize 4
+swing 54
+
+kick   x... x... x... x...                  vel 116
+clap   .... x... .... x...                  vel 100
+hat    ..x. ..x. ..x. ..xo                  vel 74
+shaker xoxo xoxo xoxo xoxo                  vel 58
+bass   .xXx .xXx .xXx .xXx                  roots i VI III VII  bars 2  oct 1  vel 96
+arp    xxxx xxxx xxxx xxxx                  arp i VI III VII  bars 2  oct 4  vel 84  len 0.8  cc 74 lfo 32 30 110
+pad    x___ ____ ____ ____                  chords i7 VI7 III7 VII7 bars 2 oct 3 vel 70 len 32

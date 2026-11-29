@@ -58,6 +58,11 @@ public final class LeadVoiceGenerator implements VoiceGenerator {
             return List.of();
         }
 
+        int step = tick.sixteenthInBar();
+        if (step < 0) {
+            return List.of(); // The acid line runs on the 16th-note grid only
+        }
+
         ThreadLocalRandom random = ThreadLocalRandom.current();
 
         double cutoff = (conductor != null)
@@ -75,7 +80,6 @@ public final class LeadVoiceGenerator implements VoiceGenerator {
 
         // 303 Resonant Accent Modeling:
         // Steps 3, 6, 11, 14 have high probability of screaming acid accents
-        int step = (int) (tick.tickIndex() % (tick.ppq() * 4));
         boolean isAccentStep = (step == 3 || step == 6 || step == 11 || step == 14);
 
         int baseVel = (int) Math.round(72 + (cutoff * 44));
