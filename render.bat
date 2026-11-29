@@ -21,4 +21,5 @@ if not exist "%JAVA_BIN%" (
 rem Always recompile so edits to the genre code are picked up (takes a few seconds).
 call "%~dp0build.bat" || exit /b 1
 
-"%JAVA_BIN%" --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -cp bin com.algorithmic.music.RenderMain %*
+rem 3 GB heap: the studio preview holds a few minutes of 44.1 kHz stereo buses in memory.
+"%JAVA_BIN%" -Xmx3g --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -cp bin com.algorithmic.music.RenderMain %*

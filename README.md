@@ -15,7 +15,7 @@ There are three ways to use it:
 > **Scope:** personal project; the training corpora are small hand-written note sequences.
 > - **Implemented:** order-2 Markov chain with backoff to order-1 and a global prior, Vose's alias sampler (seedable for reproducible output), immutable value objects (Java records), a park-then-spin precision clock on an absolute timeline, four voice generators with an 8-section song conductor, virtual-thread note scheduling, and MIDI / logging / composite output adapters. An offline renderer composes full tracks in five genres with DJ-safe arrangements and exports type-1 MIDI. A live-coding shell hot-reloads pattern scripts on the bar line. Checks live in three `main`-based verification programs (not JUnit suites): `VerificationTest` (maths), `RenderVerification` (five genres x five seeds) and `LiveVerification` (script language and hot swap).
 > - **Measured (one Windows 10 desktop, JDK 25, 60 s headless run, MIDI driver not included):** clock jitter per tick has a median of about 10 µs, p99 about 4 ms and max about 8 ms. The tail comes from the OS preempting the clock thread; a wider spin window did not reduce it. Live timing therefore depends on the OS scheduler and the MIDI driver. The logging adapter prints the average and maximum jitter of each run on exit.
-> - **Not included:** sounds. The renderer writes MIDI, not finished audio: release-quality sound comes from the synths, samples, mixing and mastering in your DAW. The built-in preview WAV only checks structure and groove.
+> - **Sound:** the renderer writes MIDI for your DAW and, with `--preview`, a mixed and mastered WAV made by a built-in synth engine (909-style drums tuned to the key, sub rumble, monophonic 303, supersaws, sidechain, reverb, delay and a limiter). The preview is good for judging and comparing tracks; a release still benefits from your own sounds, mix and master in a DAW.
 > - **Planned:** JUnit tests and CI with `mvn verify`, and the extra libraries described in the [Roadmap](#8-roadmap-upcoming-sound-libraries--genre-expansions).
 
 ---
@@ -148,7 +148,8 @@ Stochastic-Music-Engine/
                         ├── LiveVerification.java            # Live script language and hot swap
                         ├── compose/                         # Key, Scale, Progression, StepPattern, MotifGenerator
                         ├── arrange/                         # Part, Section, Arrangement (DJ-safe layout)
-                        ├── render/                          # Score, Song, MIDI export, track sheet, WAV preview
+                        ├── render/                          # Score, Song, MIDI export, track sheet, GM preview
+                        ├── audio/                           # Studio preview: synths, drums, mix, effects, master
                         ├── genre/                           # Techno, Melodic Techno, Acid, Trance, Hard Trance
                         ├── live/                            # LiveScript parser, LivePlayer, LiveShell
                         ├── domain/
@@ -217,6 +218,7 @@ mvn clean compile exec:java
 # After build.bat (classes in bin/), from the project root:
 java -cp bin com.algorithmic.music.VerificationTest      # Markov chain and alias sampler maths
 java -cp bin com.algorithmic.music.RenderVerification    # every genre x 5 seeds
+java -Xmx3g -cp bin com.algorithmic.music.RenderVerification --audio   # plus the studio preview of every genre
 java -cp bin com.algorithmic.music.LiveVerification      # live script language and hot swap
 ```
 
@@ -261,7 +263,8 @@ The renderer composes a complete track (about 5–7 minutes) in one of five genr
 | `--seed N` | Random seed. **The same seed always gives exactly the same track**, so a version you like can be rendered again at any time. |
 | `--variants K` | Render K versions with seeds N .. N+K-1. |
 | `--out DIR` | Output folder (default `output\`, ignored by git). |
-| `--preview` | Also write a General MIDI preview WAV with the JDK's built-in synth, for checking structure and groove. It is a sketch, not the release sound. |
+| `--preview` | Also write a mixed and mastered WAV with the built-in synth engine (see [6.E](#e-the-studio-preview-engine)). About 15 seconds per track. |
+| `--preview-gm` | Also write a plain General MIDI WAV with the JDK synth (sounds like an old game console; only useful to check notes). |
 
 For each track, `output\<genre>\` gets three files named `<genre>_<bpm>bpm_<camelot>_seed<N>`:
 
@@ -275,7 +278,7 @@ For each track, `output\<genre>\` gets three files named `<genre>_<bpm>bpm_<came
 
 | Genre | BPM | Key (Camelot) | Signature elements |
 |---|---|---|---|
-| Techno | 132 | F minor (4A) | Rolling sub rumble between kicks, one-bar hypnotic riff that mutates at phrase ends under a moving filter, off-beat dark stabs |
+| Techno | 132 | F minor (4A) | Dark and kick-driven: sub rumble pedal, elements entering one by one inside sections, a hypnotic riff under a mostly closed filter that only opens fully at the peak, a 32-bar breakdown that rebuilds into the second drop |
 | Melodic Techno | 124 | D minor (7A) | Rolling 16th bass on i–VI–III–VII, filtered arp opening across the track, minor-seventh pads, an emotive hook exposed in a 32-bar breakdown |
 | Acid Techno | 138 | E phrygian (9A) | TB-303 line with accents, slides and octave jumps; long cutoff/resonance sweeps; a mutated pattern takes over the last drop |
 | Trance | 138 | A minor (8A) | Am–F–C–G, rolling bass, pluck arp, supersaw trance gate, anthem lead in a 32-bar breakdown with a 16-bar snare roll |
@@ -300,6 +303,20 @@ How the melodies are made: an order-2 Markov chain trained on genre-specific phr
 3. **Make it yours:** edit notes, swap sounds, add vocals or FX. The arrangement is a solid starting point, not a finished master.
 4. **Mix and master** with the checklist in the sheet: sidechain to the kick, high-pass non-bass parts, mono low end, around −8 to −6 LUFS integrated for club play, true peak at or below −1 dBTP.
 5. **Export** WAV 24-bit / 44.1 kHz, analyse it in rekordbox and set the cue points listed in the sheet.
+
+### E. The Studio Preview Engine
+
+`--preview` renders the song with synthesisers written for this project (package `audio`), offline and deterministically (same seed, same WAV):
+
+| Stage | What it does |
+|---|---|
+| Drums | 909-style voices from oscillators and noise. The kick is a pitch-swept sine with a short hold-and-decay body and a click, **tuned to the track's tonic**, with a different character per genre (round in melodic techno, distorted with a longer tail in hard trance). Hats and rides use six detuned square oscillators plus filtered noise; claps are three noise bursts and a room tail. Each sound is synthesised once (four noise variants, played round-robin) and placed on every hit. |
+| Synths | Subtractive bass with a filter envelope; a saturated sub **rumble**; a **monophonic 303** whose overlapping notes glide and whose accents open the filter, driven by the CC 74/71 automation; detuned stereo leads; plucks; 5-voice pads and 7-voice **supersaws** spread across the stereo field. Filters are zero-delay state-variable filters updated at control rate. |
+| Mix | Per-part level, pan, reverb and delay sends, with genre-specific trims (the riff sits under the groove in techno; the lead is up front in trance). **Sidechain** ducking from every kick on bass, rumble, pads and chords. |
+| Effects | Freeverb-style reverb with a low cut on its input, and a tempo-synced (dotted 8th) ping-pong delay with filtered feedback. |
+| Master | Mono below 150 Hz, gain to about −9.5 dB RMS on the loudest 8 bars, gentle saturation, a look-ahead limiter at −1 dBFS, and 16-bit WAV with dither. |
+
+Synth parts render on parallel threads; a six-minute track takes about 15 seconds on an 8-thread desktop.
 
 ---
 

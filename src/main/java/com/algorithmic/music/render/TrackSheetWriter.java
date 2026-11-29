@@ -49,7 +49,10 @@ public final class TrackSheetWriter {
             md.append("| ").append(i + 1).append(" | ").append(s.name())
               .append(" | ").append(start + 1).append("–").append(start + s.bars())
               .append(" | ").append(mmss(song.secondsAtBar(start)))
-              .append(" | ").append(s.parts().stream().map(Part::trackName).collect(Collectors.joining(", ")))
+              .append(" | ").append(s.parts().stream()
+                  .map(p -> s.entryOf(p) == 0 ? p.trackName()
+                      : p.trackName() + " (desde el compás " + (start + s.entryOf(p) + 1) + ")")
+                  .collect(Collectors.joining(", ")))
               .append(s.buildBars() > 0 ? " · build en los últimos " + s.buildBars() + " compases" : "")
               .append(" |\n");
         }

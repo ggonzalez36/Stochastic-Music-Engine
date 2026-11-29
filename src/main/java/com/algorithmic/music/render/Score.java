@@ -65,9 +65,10 @@ public final class Score {
         return arrangement.sectionAt(bar);
     }
 
-    /** Whether a part plays in the section containing {@code bar}. */
+    /** Whether a part plays at {@code bar}: it is in the section and has already made its entry. */
     public boolean plays(Part part, int bar) {
-        return section(bar).has(part);
+        Section s = section(bar);
+        return s.has(part) && barInSection(bar) >= s.entryOf(part);
     }
 
     /** 0-based bar index inside its section. */
@@ -108,12 +109,26 @@ public final class Score {
     public void note(Part part, int bar, double step, double steps, int pitch, int velocity) {
         long start = tick(bar, step);
         long length = Math.max(1, Math.round(steps * STEP));
-        track(part).add(start, length, pitch, velocity);
+        noteTicks(part, start, length, pitch, velocity);
     }
 
-    /** Pitched note in raw ticks, for slides and other off-grid lengths. */
+    /**
+     * Pitched note in raw ticks, for slides and other off-grid lengths. A note never rings past
+     * the end of the arrangement, nor past its section when the part stops there: this keeps the
+     * drums-only DJ zones clean and stops tails bleeding into a breakdown.
+     */
     public void noteTicks(Part part, long start, long length, int pitch, int velocity) {
-        track(part).add(start, Math.max(1, length), pitch, velocity);
+        long end = start + Math.max(1, length);
+        int bar = (int) (start / BAR);
+        if (bar < totalBars()) {
+            int sectionIndex = arrangement.indexAt(bar);
+            long sectionEnd = (long) (arrangement.startBar(sectionIndex) + arrangement.sections().get(sectionIndex).bars()) * BAR;
+            boolean continues = sectionEnd / BAR < totalBars() && plays(part, (int) (sectionEnd / BAR));
+            if (end > sectionEnd && !continues) end = sectionEnd;
+        }
+        end = Math.min(end, (long) totalBars() * BAR);
+        if (end <= start) return;
+        track(part).add(start, end - start, pitch, velocity);
     }
 
     /** Drum hit on the part's General MIDI note, half a 16th long (drum samples are one-shots). */

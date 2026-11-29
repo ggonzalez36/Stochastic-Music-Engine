@@ -52,7 +52,61 @@ public final class RenderVerification {
             System.out.printf("[PASS] %-15s %d seeds: structure, DJ zones, key, consonance, ranges, kick, determinism, MIDI round trip%n",
                 genre.displayName(), SEEDS);
         }
+        if (Arrays.asList(args).contains("--audio")) {
+            System.out.println();
+            for (GenreProfile genre : Genres.all()) checkAudio(genre.compose(1));
+        } else {
+            System.out.println("\n(add --audio to also render and check the studio preview of every genre, ~2 min)");
+        }
         System.out.println("\n>>> ALL RENDER CHECKS PASSED");
+    }
+
+    /**
+     * Studio preview: no clipping or invalid samples, peak at the limiter ceiling, loudness near
+     * the target in the loudest section, a quiet breakdown, and byte-identical output on re-render.
+     */
+    private static void checkAudio(Song song) throws Exception {
+        java.io.File a = java.io.File.createTempFile("verify-a", ".wav");
+        java.io.File b = java.io.File.createTempFile("verify-b", ".wav");
+        try {
+            com.algorithmic.music.audio.StudioRenderer.renderWav(song, a);
+            com.algorithmic.music.audio.StudioRenderer.renderWav(song, b);
+            byte[] bytes = java.nio.file.Files.readAllBytes(a.toPath());
+            check(Arrays.equals(bytes, java.nio.file.Files.readAllBytes(b.toPath())), song, "same song must render the same WAV");
+            int header = 44;
+            int frames = (bytes.length - header) / 4;
+            double framesPerBar = 44_100 * 4 * 60.0 / song.bpm();
+            int peak = 0;
+            double loudest = -200;
+            double breakdown = 0;
+            Arrangement arrangement = song.arrangement();
+            for (int s = 0; s < arrangement.sections().size(); s++) {
+                int from = (int) (arrangement.startBar(s) * framesPerBar);
+                int to = (int) Math.min(frames, (arrangement.startBar(s) + arrangement.sections().get(s).bars()) * framesPerBar);
+                double sum = 0;
+                for (int f = from; f < to; f++) {
+                    for (int c = 0; c < 2; c++) {
+                        int i = header + f * 4 + c * 2;
+                        int v = (short) ((bytes[i + 1] << 8) | (bytes[i] & 0xFF));
+                        peak = Math.max(peak, Math.abs(v));
+                        sum += (double) v * v;
+                    }
+                }
+                double db = 10 * Math.log10(sum / (2.0 * Math.max(1, to - from)) / (32768.0 * 32768.0) + 1e-12);
+                loudest = Math.max(loudest, db);
+                if (arrangement.sections().get(s).kind() == Section.Kind.BREAKDOWN) breakdown = db;
+            }
+            double peakDb = 20 * Math.log10(peak / 32768.0);
+            check(peak < 32767, song, "preview clips");
+            check(peakDb <= -0.9 && peakDb >= -3, song, "peak " + peakDb + " dBFS is not at the -1 dBFS ceiling");
+            check(loudest >= -13 && loudest <= -8, song, "loudest section at " + loudest + " dB RMS, expected about -9.5");
+            check(breakdown < loudest - 3, song, "breakdown should be clearly quieter than the drops");
+            System.out.printf("[PASS] %-15s preview: peak %.1f dBFS, loudest section %.1f dB RMS, breakdown %.1f dB, deterministic%n",
+                song.genreName(), peakDb, loudest, breakdown);
+        } finally {
+            a.delete();
+            b.delete();
+        }
     }
 
     private static void checkStructure(Song song) {

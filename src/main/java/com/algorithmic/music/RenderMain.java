@@ -1,5 +1,6 @@
 package com.algorithmic.music;
 
+import com.algorithmic.music.audio.StudioRenderer;
 import com.algorithmic.music.genre.GenreProfile;
 import com.algorithmic.music.genre.Genres;
 import com.algorithmic.music.render.MidiExporter;
@@ -15,10 +16,11 @@ import java.util.Locale;
 
 /**
  * Offline renderer: composes complete, DJ-ready tracks and writes, per track,
- * a multitrack MIDI file for the DAW, a production sheet (.md) and optionally a GM preview (.wav).
+ * a multitrack MIDI file for the DAW, a production sheet (.md) and optionally a mixed and mastered
+ * preview (.wav) made with the built-in synthesisers.
  *
  * <pre>
- *   render [genre|all] [--seed N] [--variants K] [--out DIR] [--preview]
+ *   render [genre|all] [--seed N] [--variants K] [--out DIR] [--preview] [--preview-gm]
  *
  *   render all                      one track per genre, seed 1
  *   render trance --variants 5      five trance versions (seeds 1..5) to choose from
@@ -33,6 +35,7 @@ public final class RenderMain {
         int variants = 1;
         Path out = Path.of("output");
         boolean preview = false;
+        boolean previewGm = false;
 
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
@@ -41,6 +44,7 @@ public final class RenderMain {
                 case "--variants" -> variants = Integer.parseInt(value(args, ++i, a));
                 case "--out" -> out = Path.of(value(args, ++i, a));
                 case "--preview" -> preview = true;
+                case "--preview-gm" -> previewGm = true;
                 case "--help", "-h" -> {
                     usage();
                     return;
@@ -69,13 +73,14 @@ public final class RenderMain {
 
         for (GenreProfile profile : genres) {
             for (int v = 0; v < variants; v++) {
-                render(profile, seed + v, out.resolve(profile.id()), preview);
+                render(profile, seed + v, out.resolve(profile.id()), preview, previewGm);
             }
         }
         System.out.println("\nDone. Open the .md sheet next to each .mid for structure, cue points and mixing notes.");
     }
 
-    private static void render(GenreProfile profile, long seed, Path dir, boolean preview) throws Exception {
+    private static void render(GenreProfile profile, long seed, Path dir, boolean preview, boolean previewGm)
+        throws Exception {
         Song song = profile.compose(seed);
         String stem = song.fileStem();
         File midi = dir.resolve(stem + ".mid").toFile();
@@ -89,11 +94,17 @@ public final class RenderMain {
 
         if (preview) {
             File wav = dir.resolve(stem + "_preview.wav").toFile();
+            long t0 = System.nanoTime();
+            StudioRenderer.renderWav(song, wav);
+            System.out.printf(Locale.ROOT, "                preview -> %s (%.1f s)%n", wav.getPath(), (System.nanoTime() - t0) / 1e9);
+        }
+        if (previewGm) {
+            File wav = dir.resolve(stem + "_preview_gm.wav").toFile();
             try {
                 PreviewRenderer.renderWav(MidiExporter.toSequence(song), song.bpm(), wav);
-                System.out.println("                preview -> " + wav.getPath());
+                System.out.println("                GM preview -> " + wav.getPath());
             } catch (IllegalStateException e) {
-                System.err.println("                preview skipped: " + e.getMessage());
+                System.err.println("                GM preview skipped: " + e.getMessage());
             }
         }
     }
@@ -110,12 +121,14 @@ public final class RenderMain {
 
     private static void usage() {
         System.out.println("""
-            Usage: render [genre|all] [--seed N] [--variants K] [--out DIR] [--preview]
+            Usage: render [genre|all] [--seed N] [--variants K] [--out DIR] [--preview] [--preview-gm]
               genres: all, techno, melodic-techno, acid-techno, trance, hard-trance
               --seed N      first random seed (default 1); the same seed gives the same track
               --variants K  render K versions with seeds N..N+K-1 to choose the best
               --out DIR     output folder (default: output)
-              --preview     also render a General MIDI preview .wav (needs the JVM flag
+              --preview     also render a mixed and mastered preview .wav with the built-in synths
+                            (909-style drums, 303, supersaws, sidechain, reverb, limiter); ~15 s per track
+              --preview-gm  also render a plain General MIDI preview with the JDK synth (needs the JVM flag
                             --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED; render.bat adds it)
             """);
     }
