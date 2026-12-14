@@ -152,7 +152,7 @@ public final class StudioRenderer {
         write(mix.left, mix.right, out, song.seed());
     }
 
-    private static final int WORKERS = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 3);
+    static final int WORKERS = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 3);
 
     private static Mix.Channel channel(Mix mix, Part part, String genreId) {
         Strip s = STRIPS.get(part);

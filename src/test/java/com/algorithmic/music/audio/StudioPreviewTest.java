@@ -12,9 +12,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -22,9 +26,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * near the target in the loudest section, a quiet breakdown, and byte-identical re-renders.
  *
  * <p>Takes about 1.5 minutes and needs a 3 GB heap, so it only runs with {@code ./mvnw verify -Pslow}.
+ *
+ * <p>It also pins the WAV bytes of seed 1, so a refactor cannot change the sound unnoticed. The
+ * synth parts are summed per worker thread, and floating-point sums depend on that grouping, so the
+ * hashes only hold for the worker count they were recorded with (2, on a 4-CPU machine such as the
+ * CI runner). A change meant to alter the sound fails here: listen to it, then replace the hashes
+ * with the ones in the failure message.
  */
 @Tag("slow")
 class StudioPreviewTest {
+
+    /** SHA-256 of the seed-1 preview WAV of each genre, rendered with {@link #RECORDED_WORKERS} workers. */
+    private static final Map<String, String> GOLDEN_WAV = Map.of(
+        "techno", "aea058458815a4ec2c80f2339a6fc9d72210ced32204e4b932110097b57b4afc",
+        "melodic-techno", "c012fa39d63a51c6d3e2b6362cdabd30fdbe26e8bf190c8880dbc3109d032536",
+        "acid-techno", "b86319432b3f816b67e3482c0dfc19f6be25db5a44b78f343b97965fb1eed781",
+        "trance", "d9fd796cc5e85fb1df9804b460f4b22314098fdeffd6670774c0e843a0111ef9",
+        "hard-trance", "0695c4d168e76b998d1815727ec6da6b14828e4cfe24a78d8c1986d292f853dc"
+    );
+    private static final int RECORDED_WORKERS = 2;
 
     static Stream<String> genreIds() {
         return Genres.all().stream().map(g -> g.id());
@@ -41,6 +61,10 @@ class StudioPreviewTest {
         byte[] bytes = Files.readAllBytes(a.toPath());
         String at = "[" + song.genreName() + "] ";
         assertArrayEquals(bytes, Files.readAllBytes(b.toPath()), at + "same song must render the same WAV");
+        if (StudioRenderer.WORKERS == RECORDED_WORKERS) {
+            String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            assertEquals(GOLDEN_WAV.get(genre), sha, at + "preview WAV differs from the recorded output");
+        }
 
         int header = 44;
         int frames = (bytes.length - header) / 4;
