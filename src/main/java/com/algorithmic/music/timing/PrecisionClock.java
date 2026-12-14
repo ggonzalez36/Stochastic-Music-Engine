@@ -26,6 +26,11 @@ public final class PrecisionClock implements AutoCloseable {
     /** Final spin window. Costs about 2 ms of one core per tick (~2% at 133 BPM, PPQ 4). */
     static final long PARK_THRESHOLD_NANOS = 2_000_000L;
 
+    /** Lowest tempo the clock accepts. */
+    public static final double MIN_BPM = 1.0;
+    /** Highest tempo the clock accepts; far above music, low enough that a tick never rounds to 0 ns. */
+    public static final double MAX_BPM = 10_000.0;
+
     private final AtomicReference<Double> bpmReference;
     private final int ppq;
     private final Consumer<TickEvent> tickListener;
@@ -41,7 +46,7 @@ public final class PrecisionClock implements AutoCloseable {
      * @param tickListener Listener invoked on every clock tick, on the clock thread.
      */
     public PrecisionClock(double initialBpm, int ppq, Consumer<TickEvent> tickListener) {
-        if (initialBpm <= 0.0) throw new IllegalArgumentException("BPM must be positive: " + initialBpm);
+        checkBpm(initialBpm);
         if (ppq <= 0) throw new IllegalArgumentException("PPQ must be positive: " + ppq);
         this.bpmReference = new AtomicReference<>(initialBpm);
         this.ppq = ppq;
@@ -113,8 +118,15 @@ public final class PrecisionClock implements AutoCloseable {
      * Updates the tempo in real time without stopping the sequencer.
      */
     public void setBpm(double newBpm) {
-        if (newBpm <= 0.0) throw new IllegalArgumentException("BPM must be positive: " + newBpm);
+        checkBpm(newBpm);
         this.bpmReference.set(newBpm);
+    }
+
+    // Written as !(in range) so NaN, which fails every comparison, is rejected too.
+    private static void checkBpm(double bpm) {
+        if (!(bpm >= MIN_BPM && bpm <= MAX_BPM)) {
+            throw new IllegalArgumentException("BPM must be a number between " + MIN_BPM + " and " + MAX_BPM + ": " + bpm);
+        }
     }
 
     public double getBpm() {

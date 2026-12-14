@@ -168,7 +168,7 @@ public final class LiveShell {
             case "stop" -> {
                 if (engine.isRunning()) engine.stop(); else say("not playing");
             }
-            case "bpm" -> engine.setBpm(Double.parseDouble(requireArg(rest, "bpm N")));
+            case "bpm" -> engine.setBpm(parseBpm(requireArg(rest, "bpm N")));
             case "mute", "unmute" -> {
                 for (String t : requireArg(rest, command + " TRACK").split("\\s+")) {
                     checkTrack(t);
@@ -265,6 +265,19 @@ public final class LiveShell {
 
     private static long stamp(Path file) throws IOException {
         return Files.getLastModifiedTime(file).toMillis() * 31 + Files.size(file);
+    }
+
+    static double parseBpm(String text) {
+        double bpm;
+        try {
+            bpm = Double.parseDouble(text);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("bpm: '" + text + "' is not a number");
+        }
+        if (!LiveScript.isValidBpm(bpm)) {
+            throw new IllegalArgumentException("bpm must be between " + (int) LiveScript.MIN_BPM + " and " + (int) LiveScript.MAX_BPM);
+        }
+        return bpm;
     }
 
     private static String requireArg(String rest, String usage) {

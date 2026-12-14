@@ -61,6 +61,9 @@ public final class LiveScript {
         "vel", "oct", "len", "ch", "prob", "note", "notes", "roots", "chords", "arp", "bars", "cc");
     private static final String[] NUMERALS = {"i", "ii", "iii", "iv", "v", "vi", "vii"};
     private static final int DRUM_CHANNEL = 9;
+    /** Tempo range accepted by scripts and by the shell's {@code bpm} command. */
+    public static final double MIN_BPM = 40;
+    public static final double MAX_BPM = 300;
 
     private LiveScript() {}
 
@@ -83,7 +86,7 @@ public final class LiveScript {
             switch (head) {
                 case "bpm" -> {
                     bpm = number(tokens, 1, lineNo, "bpm");
-                    if (bpm < 40 || bpm > 300) throw new ScriptException(lineNo, "bpm must be between 40 and 300");
+                    if (!isValidBpm(bpm)) throw new ScriptException(lineNo, "bpm must be between " + (int) MIN_BPM + " and " + (int) MAX_BPM);
                 }
                 case "key" -> key = parseKey(tokens, lineNo);
                 case "quantize" -> {
@@ -270,6 +273,11 @@ public final class LiveScript {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** True for a finite tempo in {@link #MIN_BPM}..{@link #MAX_BPM}; false for NaN and infinities. */
+    public static boolean isValidBpm(double bpm) {
+        return bpm >= MIN_BPM && bpm <= MAX_BPM;
+    }
 
     private static Key parseKey(String[] tokens, int lineNo) throws ScriptException {
         if (tokens.length < 2) throw new ScriptException(lineNo, "key needs a tonic, e.g. key F minor");
