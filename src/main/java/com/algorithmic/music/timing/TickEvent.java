@@ -4,7 +4,8 @@ package com.algorithmic.music.timing;
  * High-resolution sequencer tick notification event.
  *
  * @param tickIndex      Monotonically increasing tick counter (0, 1, 2, ...).
- * @param scheduledNanos Scheduled epoch timestamp according to absolute mathematical grid.
+ * @param scheduledNanos Scheduled epoch timestamp according to absolute mathematical grid. After a
+ *                       stall this is the slot the tick missed, so {@link #jitterNanos()} shows the stall.
  * @param actualNanos    Actual dispatch timestamp sampled with System.nanoTime().
  * @param bpm            Current tempo in beats per minute.
  * @param ppq            Pulses (ticks) per quarter note (e.g., 4 for 16th-note grid).

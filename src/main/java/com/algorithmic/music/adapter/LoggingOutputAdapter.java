@@ -23,6 +23,10 @@ public final class LoggingOutputAdapter implements OutputPort {
     private final LongAdder jitterSamples = new LongAdder();
     private final DoubleAdder totalJitterMicros = new DoubleAdder();
     private final AtomicLong maxJitterNanos = new AtomicLong(0);
+    private final LongAdder stallCount = new LongAdder();
+
+    /** Lateness counted as a stall: the point where the clock re-anchors instead of catching up. */
+    static final long STALL_NANOS = 20_000_000L;
 
     public LoggingOutputAdapter(boolean verbose) {
         this.verbose = verbose;
@@ -70,6 +74,12 @@ public final class LoggingOutputAdapter implements OutputPort {
         jitterSamples.increment();
         totalJitterMicros.add(micros);
         maxJitterNanos.accumulateAndGet(Math.abs(jitterNanos), Math::max);
+        if (jitterNanos >= STALL_NANOS) stallCount.increment();
+    }
+
+    /** Ticks that were {@value #STALL_NANOS} ns or more late. */
+    public long getStallCount() {
+        return stallCount.sum();
     }
 
     public long getDispatchedCount() {
@@ -87,7 +97,7 @@ public final class LoggingOutputAdapter implements OutputPort {
 
     @Override
     public void close() {
-        System.out.printf("[LoggingOutputAdapter] Summary: %d events dispatched | Avg Jitter: %.2f µs | Max Jitter: %.2f µs%n",
-            dispatchedCount.sum(), getAverageJitterMicros(), getMaxJitterMicros());
+        System.out.printf("[LoggingOutputAdapter] Summary: %d events dispatched | Avg Jitter: %.2f µs | Max Jitter: %.2f µs | Stalls (>= %d ms): %d%n",
+            dispatchedCount.sum(), getAverageJitterMicros(), getMaxJitterMicros(), STALL_NANOS / 1_000_000, getStallCount());
     }
 }
