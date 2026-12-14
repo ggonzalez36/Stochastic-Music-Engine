@@ -1,5 +1,7 @@
 # Stochastic Music Engine (Java, Markov Chains, MIDI)
 
+[![CI](https://github.com/ggonzalez36/Stochastic-Music-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/ggonzalez36/Stochastic-Music-Engine/actions/workflows/ci.yml)
+
 An algorithmic music generator written in Java 25. It learns note transitions from small built-in corpora with **order-2 Markov chains**, samples the next note in $O(1)$ with **Vose's alias method**, sequences four voices (lead, bass, pads, drums) on a drift-free clock with virtual-thread note-offs, and sends the result as **MIDI** to the Java software synthesizer or to a DAW (Ableton Live, Logic Pro, Reaper, FL Studio, Bitwig) through a virtual MIDI port. The code follows **Domain-Driven Design (DDD)** naming and a **ports-and-adapters (hexagonal)** design, so composition logic is independent from MIDI output.
 
 There are three ways to use it:
@@ -13,10 +15,10 @@ There are three ways to use it:
 **Guía en español:** [docs/GUIA-ES.md](docs/GUIA-ES.md) explica paso a paso cómo generar los tracks, producirlos en el DAW, mezclarlos en una DDJ y tocar en vivo editando código.
 
 > **Scope:** personal project; the training corpora are small hand-written note sequences.
-> - **Implemented:** order-2 Markov chain with backoff to order-1 and a global prior, Vose's alias sampler (seedable for reproducible output), immutable value objects (Java records), a park-then-spin precision clock on an absolute timeline, four voice generators with an 8-section song conductor, virtual-thread note scheduling, and MIDI / logging / composite output adapters. An offline renderer composes full tracks in five genres with DJ-safe arrangements and exports type-1 MIDI. A live-coding shell hot-reloads pattern scripts on the bar line. Checks live in three `main`-based verification programs (not JUnit suites): `VerificationTest` (maths), `RenderVerification` (five genres x five seeds) and `LiveVerification` (script language and hot swap).
+> - **Implemented:** order-2 Markov chain with backoff to order-1 and a global prior, Vose's alias sampler (seedable for reproducible output), immutable value objects (Java records), a park-then-spin precision clock on an absolute timeline, four voice generators with an 8-section song conductor, virtual-thread note scheduling, and MIDI / logging / composite output adapters. An offline renderer composes full tracks in five genres with DJ-safe arrangements and exports type-1 MIDI. A live-coding shell hot-reloads pattern scripts on the bar line. A JUnit 5 suite (`./mvnw verify`) covers the maths, every genre over five seeds, MIDI export, the live language and hot swap, the clock and the engine; CI runs it on Linux, Windows and macOS.
 > - **Measured (one Windows 10 desktop, JDK 25, 60 s headless run, MIDI driver not included):** clock jitter per tick has a median of about 10 µs, p99 about 4 ms and max about 8 ms. The tail comes from the OS preempting the clock thread; a wider spin window did not reduce it. Live timing therefore depends on the OS scheduler and the MIDI driver. The logging adapter prints the average and maximum jitter of each run on exit.
 > - **Sound:** the renderer writes MIDI for your DAW and, with `--preview`, a mixed and mastered WAV made by a built-in synth engine (909-style drums tuned to the key, sub rumble, monophonic 303, supersaws, sidechain, reverb, delay and a limiter). The preview is good for judging and comparing tracks; a release still benefits from your own sounds, mix and master in a DAW.
-> - **Planned:** JUnit tests and CI with `mvn verify`, and the extra libraries described in the [Roadmap](#8-roadmap-upcoming-sound-libraries--genre-expansions).
+> - **Planned:** the extra libraries described in the [Roadmap](#8-roadmap-upcoming-sound-libraries--genre-expansions).
 
 ---
 
@@ -134,8 +136,10 @@ Stochastic-Music-Engine/
 ├── render.bat                       # Offline renderer: DJ-ready tracks per genre
 ├── live.bat                         # Live-coding shell
 ├── build.bat                        # Recompilation script
+├── mvnw, mvnw.cmd                   # Maven Wrapper: builds and tests with only a JDK installed
 ├── live/                            # Example live scripts, one per genre
 └── src/
+    ├── test/java/...                # JUnit 5 tests, one package per main package
     └── main/
         └── java/
             └── com/
@@ -143,9 +147,6 @@ Stochastic-Music-Engine/
                     └── music/
                         ├── Main.java                        # Executable CLI Runner
                         ├── RenderMain.java                  # Offline renderer CLI
-                        ├── VerificationTest.java            # main-based math verification checks
-                        ├── RenderVerification.java          # 5 genres x 5 seeds: DJ rules, key, consonance
-                        ├── LiveVerification.java            # Live script language and hot swap
                         ├── compose/                         # Key, Scale, Progression, StepPattern, MotifGenerator
                         ├── arrange/                         # Part, Section, Arrangement (DJ-safe layout)
                         ├── render/                          # Score, Song, MIDI export, track sheet, GM preview
@@ -213,14 +214,23 @@ Double-click **`run.bat`** in the project root, or execute from PowerShell / CMD
 mvn clean compile exec:java
 ```
 
-### Option 3: Run the Verification Checks
-```powershell
-# After build.bat (classes in bin/), from the project root:
-java -cp bin com.algorithmic.music.VerificationTest      # Markov chain and alias sampler maths
-java -cp bin com.algorithmic.music.RenderVerification    # every genre x 5 seeds
-java -Xmx3g -cp bin com.algorithmic.music.RenderVerification --audio   # plus the studio preview of every genre
-java -cp bin com.algorithmic.music.LiveVerification      # live script language and hot swap
+### Option 3: Run the Tests
+Only a JDK 25 is needed; the Maven Wrapper downloads Maven on first use.
+```bash
+./mvnw verify            # Linux / macOS  (Windows: mvnw.cmd verify)
+./mvnw verify -Pslow     # also renders and checks the studio preview of every genre (~1-2 min, 3 GB heap)
 ```
+
+| Test | What it checks |
+|---|---|
+| `AliasMethodTest`, `MarkovChainOrder2Test` | Sampling frequencies, order-2 context, backoff, seeded reproducibility |
+| `GenreRulesTest` | Every genre x 5 seeds: structure, drums-only DJ zones, key, ranges, kick grid, consonance with the bass, determinism |
+| `MidiExporterTest` | Exported MIDI read back: tempo, markers, every note at its tick, no stuck notes |
+| `LiveScriptTest`, `LivePlayerTest` | Example scripts, error lines, bar-line hot swap, quantize, mute/solo, swing, harmony, CC LFOs (simulated clock) |
+| `PrecisionClockTest`, `TickEventTest`, `ReactivePolyphonicEngineTest` | Tick order and absolute grid, tempo changes, stop, retrigger and note-off handling |
+| `StudioPreviewTest` (`-Pslow`) | Preview WAV: no clipping, -1 dBFS peak, loudness, breakdown contrast, byte-identical re-renders |
+
+Tests are deterministic (seeded) and headless: none needs an audio or MIDI device.
 
 ---
 
@@ -286,7 +296,7 @@ For each track, `output\<genre>\` gets three files named `<genre>_<bpm>bpm_<came
 
 ### C. Built for DJs
 
-Every arrangement follows the rules DJs rely on, and `RenderVerification` checks them on every genre and seed:
+Every arrangement follows the rules DJs rely on, and `GenreRulesTest` checks them on every genre and seed:
 
 - **Drums-only intro and outro of 32 bars.** Two tracks can overlap during a transition without their basslines or melodies clashing.
 - **Sections in multiples of 8 bars** (intro, groove, build, drop, breakdown, second drop, outro), so phrase changes land where a DJ expects them, with a fill and a crash at phrase boundaries.
@@ -472,7 +482,7 @@ The engine has been architected under a **decoupled Hexagonal Architecture**, al
 
 ### How New Libraries Integrate into the Codebase
 Thanks to clean separation of concerns:
-1.  **New rendered genre**: Extend `BaseGenre` (package `genre`) with an arrangement, key, drum patterns and the pitched parts, then register it in `Genres`. `RenderVerification` checks it against the DJ and harmony rules automatically. `TechnoGenre` is the shortest example.
+1.  **New rendered genre**: Extend `BaseGenre` (package `genre`) with an arrangement, key, drum patterns and the pitched parts, then register it in `Genres`. `GenreRulesTest` checks it against the DJ and harmony rules automatically. `TechnoGenre` is the shortest example.
 2.  **New Scales & Harmonies**: Add a `Scale`, or train a `MotifGenerator` on new degree sequences inside the genre.
 3.  **New live-stream voice roles**: Implement the `VoiceGenerator` interface (e.g., `HouseGrooveVoiceGenerator`, `VocalChopVoiceGenerator`).
 4.  **Unchanged Sequencer Core**: The precision clock and the MIDI adapters do not need to change to drive a new genre library.
