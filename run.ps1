@@ -2,21 +2,19 @@ param (
     [int]$Duration = 0
 )
 
-$javaBin = "C:\Program Files\Java\jdk-25.0.4.1\bin\java.exe"
-if (-not (Test-Path $javaBin)) {
-    $cmd = Get-Command java -ErrorAction SilentlyContinue
-    if ($cmd) {
-        $javaBin = "java"
-    } else {
-        Write-Error "No se encontro Java 25 en $javaBin ni en el PATH del sistema."
-        exit 1
-    }
+$javaBin = "java"
+$javacBin = "javac"
+if ($env:JAVA_HOME -and (Test-Path "$env:JAVA_HOME\bin\java.exe")) {
+    $javaBin = "$env:JAVA_HOME\bin\java.exe"
+    $javacBin = "$env:JAVA_HOME\bin\javac.exe"
+} elseif (-not (Get-Command java -ErrorAction SilentlyContinue)) {
+    Write-Error "No se encontro Java 25: define JAVA_HOME o agrega el JDK al PATH."
+    exit 1
 }
 
 $root = $PSScriptRoot
 if (-not (Test-Path "$root\bin\com\algorithmic\music\Main.class")) {
     Write-Host "[INFO] Binarios no encontrados. Compilando primero..." -ForegroundColor Yellow
-    $javacBin = "C:\Program Files\Java\jdk-25.0.4.1\bin\javac.exe"
     $files = Get-ChildItem -Path "$root\src\main\java" -Filter "*.java" -Recurse | ForEach-Object { $_.FullName }
     & $javacBin --release 25 -d "$root\bin" $files
 }

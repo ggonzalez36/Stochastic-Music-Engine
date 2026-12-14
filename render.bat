@@ -7,13 +7,12 @@ rem   render.bat all
 rem   render.bat trance --variants 5
 rem   render.bat acid-techno --seed 42 --preview
 
-set "JAVA_BIN=C:\Program Files\Java\jdk-25.0.4.1\bin\java.exe"
-if not exist "%JAVA_BIN%" (
+set "JAVA_BIN=java"
+if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVA_BIN=%JAVA_HOME%\bin\java.exe"
+if "%JAVA_BIN%"=="java" (
     where java >nul 2>nul
-    if %errorlevel% equ 0 (
-        set "JAVA_BIN=java"
-    ) else (
-        echo [ERROR] Java 25 was not found in %JAVA_BIN% or the system PATH.
+    if errorlevel 1 (
+        echo [ERROR] Java 25 was not found. Set JAVA_HOME to a JDK 25 or add it to the PATH.
         exit /b 1
     )
 )
