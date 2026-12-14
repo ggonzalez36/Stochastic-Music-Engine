@@ -1,5 +1,7 @@
 package com.algorithmic.music.audio;
 
+import com.algorithmic.music.render.Seeds;
+
 /**
  * Small DSP toolkit for the studio preview: band-limited oscillators, a resonant state-variable
  * filter, seeded noise and helpers. Everything is deterministic so a seed renders the same audio.
@@ -91,7 +93,8 @@ final class Dsp {
         private long state;
 
         Noise(long seed) {
-            this.state = seed == 0 ? 0x9E3779B97F4A7C15L : seed;
+            long mixed = Seeds.mix(seed);
+            this.state = mixed == 0 ? 0x9E3779B97F4A7C15L : mixed;
         }
 
         double next() {
