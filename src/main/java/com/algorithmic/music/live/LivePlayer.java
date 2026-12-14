@@ -13,6 +13,7 @@ import com.algorithmic.music.timing.TickEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,6 +54,7 @@ public final class LivePlayer implements VoiceGenerator {
     private final Map<String, Integer> hitCounters = new HashMap<>();
     private final Map<String, List<Integer>> lastVoicing = new HashMap<>();
     private final Map<String, Integer> lastControlValue = new HashMap<>();
+    private final Set<String> failedTracks = new HashSet<>();
     private final SplittableRandom random = new SplittableRandom(20_26);
 
     /**
@@ -122,6 +124,7 @@ public final class LivePlayer implements VoiceGenerator {
         hitCounters.clear();
         lastVoicing.clear();
         lastControlValue.clear();
+        failedTracks.clear();
     }
 
     @Override
@@ -142,17 +145,33 @@ public final class LivePlayer implements VoiceGenerator {
 
         int swingTicks = (int) Math.round((program.swing() / 50.0 - 1.0) * STEP);
         List<NoteEvent> events = new ArrayList<>();
+        List<NoteEvent> trackEvents = new ArrayList<>();
         for (LiveTrack track : program.tracks()) {
-            if (tickInBar % STEP == 0) sendControls(track, bar, tickInBar);
-            if (!audible(track)) continue;
-            for (StepPattern.Hit hit : track.pattern().hitsInBar((int) bar)) {
-                int hitTick = hit.step() * STEP + (hit.step() % 2 == 1 ? swingTicks : 0);
-                if (hitTick != tickInBar) continue;
-                if (track.probability() < 1.0 && random.nextDouble() >= track.probability()) continue;
-                play(program, track, hit, bar, t, events);
+            // One failing track must not take the others down: the engine drops the whole tick if
+            // this method throws, so each track's notes are kept only if the track completes.
+            trackEvents.clear();
+            try {
+                playTrack(program, track, bar, tickInBar, swingTicks, t, trackEvents);
+                events.addAll(trackEvents);
+            } catch (RuntimeException e) {
+                if (failedTracks.add(track.name())) {
+                    log.accept("track '" + track.name() + "' (line " + track.line() + ") failed and is skipped: " + e.getMessage());
+                }
             }
         }
         return events;
+    }
+
+    private void playTrack(LiveProgram program, LiveTrack track, long bar, int tickInBar, int swingTicks,
+                           long t, List<NoteEvent> out) {
+        if (tickInBar % STEP == 0) sendControls(track, bar, tickInBar);
+        if (!audible(track)) return;
+        for (StepPattern.Hit hit : track.pattern().hitsInBar((int) bar)) {
+            int hitTick = hit.step() * STEP + (hit.step() % 2 == 1 ? swingTicks : 0);
+            if (hitTick != tickInBar) continue;
+            if (track.probability() < 1.0 && random.nextDouble() >= track.probability()) continue;
+            play(program, track, hit, bar, t, out);
+        }
     }
 
     private boolean audible(LiveTrack track) {
@@ -165,6 +184,7 @@ public final class LivePlayer implements VoiceGenerator {
     private void swap(LiveProgram next, long bar) {
         LiveProgram previous = current.getAndSet(next);
         version++;
+        failedTracks.clear();
         if (previous == null || previous.bpm() != next.bpm()) tempoListener.accept(next.bpm());
         log.accept("bar " + (bar + 1) + ": now playing v" + version + " (" + next.tracks().size() + " tracks)");
     }

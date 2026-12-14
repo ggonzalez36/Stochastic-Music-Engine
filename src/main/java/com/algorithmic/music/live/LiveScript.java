@@ -1,6 +1,7 @@
 package com.algorithmic.music.live;
 
 import com.algorithmic.music.compose.Key;
+import com.algorithmic.music.compose.Progression;
 import com.algorithmic.music.compose.Scale;
 import com.algorithmic.music.compose.StepPattern;
 
@@ -162,6 +163,18 @@ public final class LiveScript {
                     for (int r : chordRoots) key.midi(r + 2 * chordVoices + 7, oct);
                 } catch (IllegalArgumentException e) {
                     throw new ScriptException(line, "track '" + name + "': notes out of MIDI range at oct " + oct);
+                }
+            }
+            if (kind == LiveTrack.Kind.CHORDS) {
+                // Same search range as LivePlayer, so a chord that cannot be voiced fails here.
+                int tonic = key.midi(0, oct);
+                for (int r : chordRoots) {
+                    try {
+                        new Progression(key, 1, r).voicing(0, chordVoices, tonic - 7, tonic + 19, null);
+                    } catch (IllegalStateException e) {
+                        throw new ScriptException(line, "track '" + name + "': chord " + NUMERALS[r].toUpperCase(Locale.ROOT)
+                            + " has no voicing at oct " + oct + " (try oct 1..6)");
+                    }
                 }
             }
             return new LiveTrack(name, line, kind, pattern, resolvedChannel, drumNote, degrees, chordRoots,
