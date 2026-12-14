@@ -138,32 +138,68 @@ final class Effects {
         limit(left, right, Dsp.dbToGain(ceilingDb), 0.004, 0.08);
     }
 
-    private static void limit(float[] left, float[] right, double ceiling, double lookahead, double release) {
+    /**
+     * Look-ahead limiter. The gain for each sample is the smallest gain needed anywhere in the next
+     * {@code lookahead} seconds, followed by an exponential release, then averaged over the same
+     * window. The average turns each drop into a straight ramp that starts {@code lookahead} early
+     * and reaches the needed gain exactly at the peak, so the gain never steps and never ends above
+     * what a sample needs.
+     */
+    static void limit(float[] left, float[] right, double ceiling, double lookahead, double release) {
+        double[] gain = limiterGain(left, right, ceiling, lookahead, release);
+        for (int i = 0; i < left.length; i++) {
+            left[i] = clamp((float) (left[i] * gain[i]), ceiling);
+            right[i] = clamp((float) (right[i] * gain[i]), ceiling);
+        }
+    }
+
+    /** Rounding to float can land one ulp past the ceiling; pull such samples back. */
+    private static float clamp(float sample, double ceiling) {
+        float c = (float) ceiling;
+        if (c > ceiling) c = Math.nextDown(c);
+        return Math.max(-c, Math.min(c, sample));
+    }
+
+    /** The per-sample gain {@link #limit} applies, without changing the input. */
+    static double[] limiterGain(float[] left, float[] right, double ceiling, double lookahead, double release) {
         int n = left.length;
-        int look = (int) (lookahead * Dsp.SAMPLE_RATE);
-        double[] needed = new double[n];
-        for (int i = 0; i < n; i++) {
-            double peak = Math.max(Math.abs(left[i]), Math.abs(right[i]));
-            needed[i] = peak > ceiling ? ceiling / peak : 1.0;
+        int window = Math.max(1, (int) (lookahead * Dsp.SAMPLE_RATE));
+        // Index k of the padded arrays is sample k - (window - 1); samples before the start need no reduction.
+        int pad = window - 1;
+        int len = n + pad;
+        double[] needed = new double[len];
+        for (int k = 0; k < len; k++) {
+            int i = k - pad;
+            double peak = i < 0 ? 0 : Math.max(Math.abs(left[i]), Math.abs(right[i]));
+            needed[k] = peak > ceiling ? ceiling / peak : 1.0;
         }
-        // Sliding minimum over the look-ahead window: the gain is already down when a peak arrives.
-        double[] target = new double[n];
-        Deque<Integer> window = new ArrayDeque<>();
-        for (int i = n - 1; i >= 0; i--) {
-            while (!window.isEmpty() && needed[window.peekLast()] >= needed[i]) window.pollLast();
-            window.addLast(i);
-            while (window.peekFirst() > i + look) window.pollFirst();
-            target[i] = needed[window.peekFirst()];
+        // held[k] = smallest gain needed over samples k .. k + window - 1.
+        double[] held = new double[len];
+        Deque<Integer> mins = new ArrayDeque<>();
+        for (int k = len - 1; k >= 0; k--) {
+            while (!mins.isEmpty() && needed[mins.peekLast()] >= needed[k]) mins.pollLast();
+            mins.addLast(k);
+            while (mins.peekFirst() > k + window - 1) mins.pollFirst();
+            held[k] = needed[mins.peekFirst()];
         }
-        double env = 1.0;
+        // Release: follow drops at once, recover exponentially. Never rises above held[k].
         double releaseCoeff = Math.exp(-1.0 / (release * Dsp.SAMPLE_RATE));
-        double attackCoeff = Math.exp(-1.0 / (lookahead / 3 * Dsp.SAMPLE_RATE));
-        for (int i = 0; i < n; i++) {
-            double t = target[i];
-            env = t < env ? t + (env - t) * attackCoeff : t + (env - t) * releaseCoeff;
-            double g = Math.min(env, t);               // never above what this sample needs
-            left[i] = (float) (left[i] * g);
-            right[i] = (float) (right[i] * g);
+        double env = 1.0;
+        for (int k = 0; k < len; k++) {
+            env = held[k] <= env ? held[k] : held[k] + (env - held[k]) * releaseCoeff;
+            held[k] = env;
         }
+        // Moving average over the window ending at sample i. Every value in it covers sample i, so the
+        // average is never above needed[i]; the final min only absorbs rounding in the running sum.
+        double[] gain = new double[n];
+        double sum = 0;
+        for (int k = 0; k < pad; k++) sum += held[k];
+        for (int i = 0; i < n; i++) {
+            int k = i + pad;
+            sum += held[k];
+            gain[i] = Math.min(sum / window, needed[k]);
+            sum -= held[i];
+        }
+        return gain;
     }
 }
