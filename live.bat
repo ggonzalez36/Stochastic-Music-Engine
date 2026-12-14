@@ -20,4 +20,4 @@ if not exist "%JAVA_BIN%" (
 
 call "%~dp0build.bat" || exit /b 1
 
-"%JAVA_BIN%" -cp bin com.algorithmic.music.live.LiveShell %*
+"%JAVA_BIN%" -cp bin com.algorithmic.music.LiveMain %*

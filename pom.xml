@@ -36,10 +36,17 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- Runtime: Java standard library and javax.sound only. JUnit is test scope. -->
+        <!-- Runtime: Java standard library and javax.sound only. JUnit and ArchUnit are test scope. -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Architecture rules (ArchitectureTest): javax.sound only in adapters, no package cycles. -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
+            <version>1.5.1</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

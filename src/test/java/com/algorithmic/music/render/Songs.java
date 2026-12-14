@@ -1,10 +1,10 @@
 package com.algorithmic.music.render;
 
+import com.algorithmic.music.adapter.JavaSoundMidiFileWriter;
 import com.algorithmic.music.genre.GenreProfile;
 import com.algorithmic.music.genre.Genres;
 import org.junit.jupiter.params.provider.Arguments;
 
-import javax.sound.midi.MidiSystem;
 import java.io.ByteArrayOutputStream;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,7 +40,7 @@ final class Songs {
 
     static byte[] midiBytes(Song song) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        MidiSystem.write(MidiExporter.toSequence(song), 1, out);
+        new JavaSoundMidiFileWriter().write(MidiExporter.toMidiFile(song), out);
         return out.toByteArray();
     }
 
