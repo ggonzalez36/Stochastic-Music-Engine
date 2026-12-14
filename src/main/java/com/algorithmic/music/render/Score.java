@@ -58,7 +58,7 @@ public final class Score {
 
     /** Independent seeded random stream for one purpose (for example "lead-motif"). */
     public SplittableRandom random(String stream) {
-        return new SplittableRandom(seed * 0x9E3779B97F4A7C15L + stream.hashCode());
+        return new SplittableRandom(Seeds.derive(seed, stream));
     }
 
     public Section section(int bar) {
