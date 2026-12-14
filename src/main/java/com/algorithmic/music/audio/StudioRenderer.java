@@ -1,15 +1,10 @@
 package com.algorithmic.music.audio;
 
 import com.algorithmic.music.arrange.Part;
+import com.algorithmic.music.port.PcmAudio;
 import com.algorithmic.music.render.PartTrack;
 import com.algorithmic.music.render.Song;
 
-import javax.sound.sampled.AudioFileFormat;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioInputStream;
-import javax.sound.sampled.AudioSystem;
-import java.io.ByteArrayInputStream;
-import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,8 +16,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * Renders a {@link Song} to a mixed and mastered stereo WAV with the built-in synthesisers: a
- * 909-style drum machine tuned to the key, subtractive bass and sub rumble, a monophonic 303,
+ * Renders a {@link Song} to mixed and mastered stereo PCM (for a WAV file) with the built-in
+ * synthesisers: a 909-style drum machine tuned to the key, subtractive bass and sub rumble, a monophonic 303,
  * detuned leads, plucks, pads and supersaws, sidechain to the kick, reverb and delay sends, and
  * a master chain (mono low end, saturation, look-ahead limiter at -1 dBFS).
  *
@@ -75,7 +70,8 @@ public final class StudioRenderer {
 
     private StudioRenderer() {}
 
-    public static void renderWav(Song song, File out) throws IOException {
+    /** Renders the song; an {@link com.algorithmic.music.port.AudioFileSink} stores the result. */
+    public static PcmAudio render(Song song) throws IOException {
         Timeline time = new Timeline(song.bpm(), song.ppq());
         int frames = (int) ((song.durationSeconds() + TAIL_SECONDS) * Dsp.SAMPLE_RATE);
         Mix mix = new Mix(frames);
@@ -143,13 +139,12 @@ public final class StudioRenderer {
         Effects.monoLowEnd(mix.left, mix.right, 150);
         if (Boolean.getBoolean("studio.raw")) {
             // Diagnostic: unmastered mix at fixed gain, for comparing the level of individual parts.
-            write(mix.left, mix.right, out, song.seed());
-            return;
+            return toPcm(mix.left, mix.right, song.seed());
         }
         double gainDb = TARGET_RMS_DB - Effects.loudestRmsDb(mix.left, mix.right, beat * 32);
         Effects.master(mix.left, mix.right, gainDb, 1.15, CEILING_DB);
         if (Boolean.getBoolean("studio.debug")) System.out.printf("  effects+master %6.2f s%n", (System.nanoTime() - fx) / 1e9);
-        write(mix.left, mix.right, out, song.seed());
+        return toPcm(mix.left, mix.right, song.seed());
     }
 
     static final int WORKERS = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 3);
@@ -197,10 +192,8 @@ public final class StudioRenderer {
         }
     }
 
-    /** 16-bit stereo WAV with TPDF dither (seeded, so the file is reproducible). */
-    private static void write(float[] left, float[] right, File out, long seed) throws IOException {
-        File parent = out.getAbsoluteFile().getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IOException("Cannot create " + parent);
+    /** 16-bit stereo PCM with TPDF dither (seeded, so the file is reproducible). */
+    private static PcmAudio toPcm(float[] left, float[] right, long seed) {
         byte[] bytes = new byte[left.length * 4];
         Dsp.Noise dither = new Dsp.Noise(seed + 99);
         for (int i = 0; i < left.length; i++) {
@@ -211,10 +204,7 @@ public final class StudioRenderer {
             bytes[i * 4 + 2] = (byte) r;
             bytes[i * 4 + 3] = (byte) (r >> 8);
         }
-        AudioFormat format = new AudioFormat(Dsp.SAMPLE_RATE, 16, 2, true, false);
-        try (AudioInputStream stream = new AudioInputStream(new ByteArrayInputStream(bytes), format, left.length)) {
-            AudioSystem.write(stream, AudioFileFormat.Type.WAVE, out);
-        }
+        return new PcmAudio(Dsp.SAMPLE_RATE, 2, bytes);
     }
 
     private static int toPcm(double sample, Dsp.Noise dither) {

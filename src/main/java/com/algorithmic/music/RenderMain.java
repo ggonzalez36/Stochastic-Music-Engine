@@ -1,6 +1,7 @@
 package com.algorithmic.music;
 
 import com.algorithmic.music.adapter.JavaSoundMidiFileWriter;
+import com.algorithmic.music.adapter.JavaSoundWavWriter;
 import com.algorithmic.music.audio.StudioRenderer;
 import com.algorithmic.music.genre.GenreProfile;
 import com.algorithmic.music.genre.Genres;
@@ -96,7 +97,7 @@ public final class RenderMain {
         if (preview) {
             File wav = dir.resolve(stem + "_preview.wav").toFile();
             long t0 = System.nanoTime();
-            StudioRenderer.renderWav(song, wav);
+            new JavaSoundWavWriter().writeWav(StudioRenderer.render(song), wav.toPath());
             System.out.printf(Locale.ROOT, "                preview -> %s (%.1f s)%n", wav.getPath(), (System.nanoTime() - t0) / 1e9);
         }
         if (previewGm) {

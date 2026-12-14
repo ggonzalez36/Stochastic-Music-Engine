@@ -1,5 +1,6 @@
 package com.algorithmic.music.audio;
 
+import com.algorithmic.music.adapter.JavaSoundWavWriter;
 import com.algorithmic.music.arrange.Arrangement;
 import com.algorithmic.music.arrange.Section;
 import com.algorithmic.music.genre.Genres;
@@ -9,7 +10,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -54,13 +54,14 @@ class StudioPreviewTest {
     @MethodSource("genreIds")
     void previewIsLoudCleanAndDeterministic(String genre, @TempDir Path dir) throws Exception {
         Song song = Genres.find(genre).orElseThrow().compose(1);
-        File a = dir.resolve("a.wav").toFile();
-        File b = dir.resolve("b.wav").toFile();
-        StudioRenderer.renderWav(song, a);
-        StudioRenderer.renderWav(song, b);
-        byte[] bytes = Files.readAllBytes(a.toPath());
+        Path a = dir.resolve("a.wav");
+        Path b = dir.resolve("b.wav");
+        JavaSoundWavWriter wavWriter = new JavaSoundWavWriter();
+        wavWriter.writeWav(StudioRenderer.render(song), a);
+        wavWriter.writeWav(StudioRenderer.render(song), b);
+        byte[] bytes = Files.readAllBytes(a);
         String at = "[" + song.genreName() + "] ";
-        assertArrayEquals(bytes, Files.readAllBytes(b.toPath()), at + "same song must render the same WAV");
+        assertArrayEquals(bytes, Files.readAllBytes(b), at + "same song must render the same WAV");
         if (StudioRenderer.WORKERS == RECORDED_WORKERS) {
             String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             assertEquals(GOLDEN_WAV.get(genre), sha, at + "preview WAV differs from the recorded output");
