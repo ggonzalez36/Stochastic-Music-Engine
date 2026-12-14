@@ -1,7 +1,5 @@
 package com.algorithmic.music.live;
 
-import com.algorithmic.music.adapter.JavaSoundMidiAdapter;
-import com.algorithmic.music.adapter.LoggingOutputAdapter;
 import com.algorithmic.music.engine.ReactivePolyphonicEngine;
 import com.algorithmic.music.port.OutputPort;
 
@@ -18,14 +16,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Live-coding shell: plays a {@code .live} script through MIDI and reloads it every time the file
- * is saved, so music is made by editing code while it plays.
- *
- * <pre>
- *   live [script.live] [--port "loopMIDI Port 1"] [--log]
- *
- *   --port NAME  MIDI output to use (default: first virtual port found, else the Java synth)
- *   --log        no MIDI: print every note instead (to test scripts without audio)
- * </pre>
+ * is saved, so music is made by editing code while it plays. It plays to whatever
+ * {@link OutputPort} it is given; {@code LiveMain} parses the command line and picks the output.
  *
  * Type {@code help} at the {@code live>} prompt for the commands.
  */
@@ -78,29 +70,12 @@ public final class LiveShell {
         engineRef.set(engine);
     }
 
-    public static void main(String[] args) throws Exception {
-        String scriptArg = null;
-        String portName = null;
-        boolean logOnly = false;
-        for (int i = 0; i < args.length; i++) {
-            switch (args[i]) {
-                case "--log" -> logOnly = true;
-                case "--port" -> portName = ++i < args.length ? args[i] : null;
-                default -> scriptArg = args[i];
-            }
-        }
-
-        OutputPort port;
-        if (logOnly) {
-            port = new LoggingOutputAdapter(true);
-        } else if (portName != null) {
-            String wanted = portName;
-            port = JavaSoundMidiAdapter.createNamed(wanted).orElseThrow(
-                () -> new IllegalArgumentException("MIDI port not found: " + wanted));
-        } else {
-            port = JavaSoundMidiAdapter.createAutoDetecting();
-        }
-
+    /**
+     * Runs the shell on {@code port} until the user quits, then exits the JVM.
+     *
+     * @param scriptArg script to load at start, or {@code null}
+     */
+    public static void run(OutputPort port, String scriptArg) throws Exception {
         LiveShell shell = new LiveShell(port);
         Runtime.getRuntime().addShutdownHook(new Thread(shell.engine::close));
         System.out.println("Live shell ready. Type 'help' for commands.");
