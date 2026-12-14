@@ -1,5 +1,6 @@
 package com.algorithmic.music;
 
+import com.algorithmic.music.adapter.JavaSoundMidiFileWriter;
 import com.algorithmic.music.audio.StudioRenderer;
 import com.algorithmic.music.genre.GenreProfile;
 import com.algorithmic.music.genre.Genres;
@@ -84,7 +85,7 @@ public final class RenderMain {
         Song song = profile.compose(seed);
         String stem = song.fileStem();
         File midi = dir.resolve(stem + ".mid").toFile();
-        MidiExporter.write(song, midi);
+        new JavaSoundMidiFileWriter().write(MidiExporter.toMidiFile(song), midi.toPath());
         TrackSheetWriter.write(song, dir.resolve(stem + ".md"), midi.getName());
 
         int notes = song.tracks().values().stream().mapToInt(t -> t.notes().size()).sum();
@@ -101,7 +102,7 @@ public final class RenderMain {
         if (previewGm) {
             File wav = dir.resolve(stem + "_preview_gm.wav").toFile();
             try {
-                PreviewRenderer.renderWav(MidiExporter.toSequence(song), song.bpm(), wav);
+                PreviewRenderer.renderWav(JavaSoundMidiFileWriter.toSequence(MidiExporter.toMidiFile(song)), song.bpm(), wav);
                 System.out.println("                GM preview -> " + wav.getPath());
             } catch (IllegalStateException e) {
                 System.err.println("                GM preview skipped: " + e.getMessage());

@@ -1,11 +1,11 @@
 package com.algorithmic.music.render;
 
+import com.algorithmic.music.adapter.JavaSoundMidiFileWriter;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import javax.sound.midi.MidiSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -69,7 +69,7 @@ class GoldenOutputTest {
         Song song = Songs.of(Songs.genre(genre), seed);
         String stem = song.fileStem();
         Path midi = dir.resolve(stem + ".mid");
-        MidiSystem.write(MidiExporter.toSequence(song), 1, midi.toFile());
+        new JavaSoundMidiFileWriter().write(MidiExporter.toMidiFile(song), midi);
         TrackSheetWriter.write(song, dir.resolve(stem + ".md"), midi.getFileName().toString());
 
         String[] expected = GOLDEN.get(stem);
