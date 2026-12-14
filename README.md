@@ -24,47 +24,38 @@ There are three ways to use it:
 
 ## 1. Architectural Blueprint (Hexagonal & DDD)
 
+The project has two stacks that share the domain model: a **live stack** that plays notes in real time, and an **offline stack** that composes whole tracks and writes files. Both reach MIDI and audio only through ports, and only the entry points pick the adapters. `ArchitectureTest` (ArchUnit) checks these rules on every build: `javax.sound` is used only in `adapter/`, the core never depends on adapters or entry points, and packages have no cycles.
+
 ```
-                                      +---------------------------------------------+
-                                      |            DOMAIN / CORE MODEL              |
-                                      |  (Java Records: Pitch, Duration, Velocity)   |
-                                      +----------------------+----------------------+
-                                                             |
-                                      +----------------------v----------------------+
-                                      |             MATHEMATICAL CORE               |
-                                      |  * Order-2 Markov Chain (Harmonic Context)  |
-                                      |  * Vose's Alias Method O(1) Discrete Sampler|
-                                      |  * Hierarchical Backoff (Order 2 -> 1 -> 0) |
-                                      +----------------------+----------------------+
-                                                             |
-                                      +----------------------v----------------------+
-                                      |         POLYPHONIC ENGINE & LOOM            |
-                                      |  * Drift-Free Timeline Reference             |
-                                      |  * PrecisionClock (LockSupport + SpinWait)  |
-                                      |  * Virtual-Thread Note-Off Scheduling       |
-                                      |  * Macro-Arrangement Song Conductor         |
-                                      +----------------------+----------------------+
-                                                             |
-                                          [ OUTBOUND PORT: OutputPort ]
-                                                             |
-                           +---------------------------------+---------------------------------+
-                           |                                                                   |
-            +--------------v--------------+                                     +--------------v--------------+
-            |      PRIMARY ADAPTER        |                                     |     DIAGNOSTIC ADAPTER      |
-            |   JavaSoundMidiAdapter      |                                     |    LoggingOutputAdapter     |
-            |  (ShortMessage NOTE_ON/OFF) |                                     | (Latency & Jitter Tracing)  |
-            +--------------+--------------+                                     +-----------------------------+
-                           |
-            +--------------v--------------+
-            | VIRTUAL MIDI BUS / HARDWARE |
-            |  (IAC / loopMIDI / LoopBe)  |
-            +--------------+--------------+
-                           |
-            +--------------v--------------+
-            |             DAW             |
-            | (Ableton / Logic / Reaper)  |
-            +-----------------------------+
+   ENTRY POINTS (root package: parse the command line, choose and wire adapters)
+   Main (generative stream)      LiveMain (live-coding shell)      RenderMain (offline renderer)
+            |                              |                                  |
+            v                              v                                  v
+ +--------------------------------------------------+   +-------------------------------------------+
+ |                    LIVE STACK                    |   |               OFFLINE STACK               |
+ |  engine/  ReactivePolyphonicEngine, voices       |   |  application/  TrackRenderer (use case)   |
+ |  timing/  PrecisionClock (park + spin)           |   |  genre/ compose/ arrange/  composition    |
+ |  song/    TechnoSongConductor                    |   |  render/  Song, MidiExporter, track sheet |
+ |  live/    LiveScript, LivePlayer, LiveShell      |   |  audio/   StudioRenderer: synths, mix, FX |
+ +-------------------------+------------------------+   +------+--------------+--------------+------+
+                           |                                   |              |              |
+ +-------------------------|-----------------------------------|--------------|--------------|------+
+ |  domain/  Pitch, Velocity, NoteEvent, order-2 Markov chain, Vose's alias sampler (no I/O at all) |
+ +-------------------------|-----------------------------------|--------------|--------------|------+
+                           |                                   |              |              |
+                  [ OutputPort ]                      [ MidiFileSink ] [ AudioFileSink ] [ MidiPreviewRenderer ]
+                           |                                   |              |              |
+ ===== port/ ==============|===================================|==============|==============|======
+                           |                                   |              |              |
+ adapter/   JavaSoundMidiAdapter                     JavaSoundMidiFile-  JavaSoundWav-  GervillPreview-
+            LoggingOutputAdapter                     Writer              Writer         Renderer
+            CompositeOutputAdapter                             |              |              |
+                           |                                   v              v              v
+               virtual MIDI bus / hardware              track.mid       _preview.wav   _preview_gm.wav
+               (IAC / loopMIDI / LoopBe) -> DAW         (type-1 SMF)    (studio mix)   (GM sketch)
 ```
+
+The offline core produces protocol data, not files: `MidiExporter` lays a song out as a `MidiFile` (tracks of timed meta and channel events) and `StudioRenderer` returns dithered 16-bit `PcmAudio`. The adapters encode and write them with Java Sound.
 
 ---
 
@@ -111,17 +102,25 @@ There are three ways to use it:
 ---
 
 ### C. Ports & Adapters (Hexagonal Architecture)
-1. **`OutputPort`**: Interface defining reactive output contracts (`send`, `noteOn`, `noteOff`, `allNotesOff`).
-2. **`JavaSoundMidiAdapter`**:
+Ports (`port/`) are interfaces owned by the core; adapters (`adapter/`) implement them with Java Sound.
+
+| Port | Used by | Adapter |
+|---|---|---|
+| `OutputPort`: real-time note and CC output (`send`, `noteOn`, `noteOff`, `allNotesOff`, `controlChange`) | live engine and live shell | `JavaSoundMidiAdapter`, `LoggingOutputAdapter`, `CompositeOutputAdapter` |
+| `MidiFileSink`: stores a `MidiFile` as a type-1 Standard MIDI File | `TrackRenderer` | `JavaSoundMidiFileWriter` |
+| `AudioFileSink`: stores `PcmAudio` as a WAV file | `TrackRenderer` | `JavaSoundWavWriter` |
+| `MidiPreviewRenderer`: renders a `MidiFile` to a General MIDI preview WAV | `TrackRenderer` | `GervillPreviewRenderer` |
+
+1. **`JavaSoundMidiAdapter`**:
    - Dispatches raw byte packets via Java Sound API (`javax.sound.midi.ShortMessage`).
    - Automatically detects virtual loopback ports:
      - **macOS**: `IAC Driver`
      - **Windows**: `loopMIDI`, `LoopBe1`, `VirtualMIDI`
      - **Linux**: `ALSA Virtual RawMIDI`
    - Gracefully falls back to the Java Runtime internal software synthesizer (`Gervill` / `Microsoft GS Wavetable Synth`) if no virtual loopback cable is open.
-3. **`LoggingOutputAdapter`**:
+2. **`LoggingOutputAdapter`**:
    - Diagnostic tracing with `LongAdder` and `DoubleAdder`. Calculates observed jitter ($\text{actualNanos} - \text{scheduledNanos}$).
-4. **`CompositeOutputAdapter`**:
+3. **`CompositeOutputAdapter`**:
    - Transparent fan-out dispatcher to broadcast simultaneously to both MIDI ports and telemetry loggers.
 
 ---
@@ -145,11 +144,13 @@ Stochastic-Music-Engine/
             └── com/
                 └── algorithmic/
                     └── music/
-                        ├── Main.java                        # Executable CLI Runner
-                        ├── RenderMain.java                  # Offline renderer CLI
+                        ├── Main.java                        # Generative stream CLI (wires live adapters)
+                        ├── RenderMain.java                  # Offline renderer CLI (wires file adapters)
+                        ├── LiveMain.java                    # Live-coding shell CLI (wires MIDI output)
+                        ├── application/                     # TrackRenderer: offline render use case
                         ├── compose/                         # Key, Scale, Progression, StepPattern, MotifGenerator
                         ├── arrange/                         # Part, Section, Arrangement (DJ-safe layout)
-                        ├── render/                          # Score, Song, MIDI export, track sheet, GM preview
+                        ├── render/                          # Score, Song, MIDI file layout, track sheet
                         ├── audio/                           # Studio preview: synths, drums, mix, effects, master
                         ├── genre/                           # Techno, Melodic Techno, Acid, Trance, Hard Trance
                         ├── live/                            # LiveScript parser, LivePlayer, LiveShell
@@ -179,12 +180,20 @@ Stochastic-Music-Engine/
                         │   ├── PadVoiceGenerator.java       # Rave Stabs & Dark Drone Generator
                         │   ├── DrumVoiceGenerator.java      # 909 Techno Percussion Generator
                         │   └── ReactivePolyphonicEngine.java# Virtual-thread polyphonic engine
-                        ├── port/
-                        │   └── OutputPort.java              # Hexagonal Outbound Contract
-                        └── adapter/
+                        ├── port/                            # Outbound contracts (no Java Sound)
+                        │   ├── OutputPort.java              # Real-time notes and CC
+                        │   ├── MidiFileSink.java            # Stores a MidiFile
+                        │   ├── AudioFileSink.java           # Stores PcmAudio as WAV
+                        │   ├── MidiPreviewRenderer.java     # General MIDI preview WAV
+                        │   ├── MidiFile.java                # Library-free Standard MIDI File model
+                        │   └── PcmAudio.java                # 16-bit PCM buffer
+                        └── adapter/                         # The only package that uses javax.sound
                             ├── JavaSoundMidiAdapter.java    # Java Sound MIDI Adapter
                             ├── LoggingOutputAdapter.java    # Latency & Diagnostic Adapter
-                            └── CompositeOutputAdapter.java  # Fan-out Multi-port Dispatcher
+                            ├── CompositeOutputAdapter.java  # Fan-out Multi-port Dispatcher
+                            ├── JavaSoundMidiFileWriter.java # MidiFile -> .mid
+                            ├── JavaSoundWavWriter.java      # PcmAudio -> .wav
+                            └── GervillPreviewRenderer.java  # MidiFile -> GM preview .wav (JDK synth)
 ```
 
 ---
@@ -226,9 +235,12 @@ Only a JDK 25 is needed; the Maven Wrapper downloads Maven on first use.
 | `AliasMethodTest`, `MarkovChainOrder2Test` | Sampling frequencies, order-2 context, backoff, seeded reproducibility |
 | `GenreRulesTest` | Every genre x 5 seeds: structure, drums-only DJ zones, key, ranges, kick grid, consonance with the bass, determinism |
 | `MidiExporterTest` | Exported MIDI read back: tempo, markers, every note at its tick, no stuck notes |
+| `GoldenOutputTest` | SHA-256 of the `.mid` and `.md` for every genre, seeds 1 and 2, rendered through `TrackRenderer` and the Java Sound adapters: output changes must be deliberate |
+| `TrackRendererTest` | The render use case driven through in-memory ports, without Java Sound |
+| `ArchitectureTest` | ArchUnit rules: `javax.sound` only in `adapter/`, core independent of adapters and entry points, no package cycles |
 | `LiveScriptTest`, `LivePlayerTest` | Example scripts, error lines, bar-line hot swap, quantize, mute/solo, swing, harmony, CC LFOs (simulated clock) |
 | `PrecisionClockTest`, `TickEventTest`, `ReactivePolyphonicEngineTest` | Tick order and absolute grid, tempo changes, stop, retrigger and note-off handling |
-| `StudioPreviewTest` (`-Pslow`) | Preview WAV: no clipping, -1 dBFS peak, loudness, breakdown contrast, byte-identical re-renders |
+| `StudioPreviewTest` (`-Pslow`) | Preview WAV: no clipping, -1 dBFS peak, loudness, breakdown contrast, byte-identical re-renders, SHA-256 of seed 1 (checked when the synth worker count matches the recording, as on the CI runner) |
 
 Tests are deterministic (seeded) and headless: none needs an audio or MIDI device.
 
