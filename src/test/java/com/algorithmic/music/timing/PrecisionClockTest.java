@@ -2,6 +2,8 @@ package com.algorithmic.music.timing;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -25,6 +27,9 @@ class PrecisionClockTest {
     /** 1500 BPM at PPQ 4 is a 10 ms tick: fast tests, still above the 2 ms spin window. */
     private static final double FAST_BPM = 1500;
     private static final int PPQ = 4;
+
+    /** Grid tests turn stall recovery off, so a hiccup on a busy CI runner cannot move the grid. */
+    private static final long NO_RESYNC = Long.MAX_VALUE;
 
     private static long nanosPerTick(double bpm) {
         return Math.round(60_000_000_000.0 / (bpm * PPQ));
@@ -117,6 +122,67 @@ class PrecisionClockTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(doubles = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0.5, 10_001, 1e9})
+    void rejectsTemposThatWouldBreakTheTickLength(double bpm) {
+        assertThrows(IllegalArgumentException.class, () -> new PrecisionClock(bpm, PPQ, _ -> { }));
+        try (PrecisionClock clock = new PrecisionClock(120, PPQ, _ -> { })) {
+            assertThrows(IllegalArgumentException.class, () -> clock.setBpm(bpm));
+            assertEquals(120, clock.getBpm(), "a rejected tempo must not replace the current one");
+        }
+    }
+
+    @Test
+    void acceptsTheWholeAllowedRange() {
+        try (PrecisionClock clock = new PrecisionClock(PrecisionClock.MIN_BPM, 96, _ -> { })) {
+            clock.setBpm(PrecisionClock.MAX_BPM);
+            assertEquals(PrecisionClock.MAX_BPM, clock.getBpm());
+        }
+    }
+
+    @Test
+    void stallReanchorsTheTimelineInsteadOfFiringABurst() throws Exception {
+        // 120 BPM, PPQ 8: one tick every 62.5 ms. The listener blocks for 300 ms on tick 3, so
+        // ticks 4..7 are overdue when it returns.
+        long tickNanos = 62_500_000L;
+        List<TickEvent> ticks = new CopyOnWriteArrayList<>();
+        List<Long> times = new CopyOnWriteArrayList<>();
+        long[] stallEnd = new long[1];
+        CountDownLatch done = new CountDownLatch(10);
+        PrecisionClock clock = new PrecisionClock(120, 8, t -> {
+            ticks.add(t);
+            times.add(System.nanoTime());
+            if (t.tickIndex() == 3) {
+                sleepMillis(300);
+                stallEnd[0] = System.nanoTime();
+            }
+            done.countDown();
+        });
+        try (clock) {
+            clock.start();
+            assertTrue(done.await(5, TimeUnit.SECONDS));
+        }
+
+        assertTrue(clock.resyncCount() >= 1, "the stall was not detected");
+        for (int i = 0; i < ticks.size(); i++) assertEquals(i, ticks.get(i).tickIndex(), "no tick may be lost");
+
+        // Without re-anchoring, the four overdue ticks fire back to back right after the stall.
+        long burstWindow = stallEnd[0] + tickNanos / 2;
+        long firedInBurst = times.stream().filter(t -> t >= stallEnd[0] && t < burstWindow).count();
+        assertTrue(firedInBurst <= 1, firedInBurst + " ticks fired within half a tick of the stall ending");
+        assertTrue(ticks.get(4).scheduledNanos() >= stallEnd[0], "tick 4 must be rescheduled after the stall");
+        assertEquals(tickNanos, ticks.get(5).scheduledNanos() - ticks.get(4).scheduledNanos(),
+            "the ticks after the stall keep their normal spacing");
+    }
+
+    private static void sleepMillis(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private interface Listener {
         void onTick(PrecisionClock clock, TickEvent tick);
     }
@@ -132,7 +198,7 @@ class PrecisionClockTest {
             done.countDown();
             listener.onTick(ref.get(), t);
         };
-        try (PrecisionClock clock = new PrecisionClock(bpm, PPQ, consumer)) {
+        try (PrecisionClock clock = new PrecisionClock(bpm, PPQ, consumer, NO_RESYNC)) {
             ref.set(clock);
             clock.start();
             assertTrue(done.await(5, TimeUnit.SECONDS), "only " + ticks.size() + " of " + count + " ticks fired");

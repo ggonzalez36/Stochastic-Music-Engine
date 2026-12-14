@@ -2,6 +2,7 @@ package com.algorithmic.music.timing;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
@@ -17,6 +18,13 @@ import java.util.function.Consumer;
  *         OS timers (notably on Windows) overshoot a park by up to several milliseconds.</li>
  * </ol>
  *
+ * <p>If the clock falls behind by a whole tick and more than {@value #MAX_CATCH_UP_NANOS} ns (a GC
+ * pause, a suspended laptop, a slow listener), it does not fire the overdue ticks back to back.
+ * It re-anchors the timeline instead: the overdue tick fires now and the following ticks keep
+ * their normal spacing from it. The music pauses for the length of the stall and resumes without
+ * a burst of stacked notes, and no tick is lost, so voices that act on a given tick (a bar line, a
+ * hot swap) still see it. {@link #resyncCount()} reports how often this happened.
+ *
  * <p>The loop runs on a dedicated max-priority <em>platform</em> thread. A parked virtual thread is
  * resumed through the shared ForkJoinPool scheduler; on Windows that measured a p99 jitter of
  * several milliseconds, against about 0.3 ms for a platform thread with a 2 ms spin window.
@@ -25,6 +33,13 @@ public final class PrecisionClock implements AutoCloseable {
 
     /** Final spin window. Costs about 2 ms of one core per tick (~2% at 133 BPM, PPQ 4). */
     static final long PARK_THRESHOLD_NANOS = 2_000_000L;
+
+    /**
+     * Lateness up to which overdue ticks are still fired on the old timeline (catching up). Above it,
+     * and at least one tick late, the timeline is re-anchored. Well above normal scheduling jitter,
+     * below an audible stumble.
+     */
+    static final long MAX_CATCH_UP_NANOS = 20_000_000L;
 
     /** Lowest tempo the clock accepts. */
     public static final double MIN_BPM = 1.0;
@@ -39,6 +54,8 @@ public final class PrecisionClock implements AutoCloseable {
     private volatile Thread clockThread;
     private long startNanos;
     private long tickCounter = 0;
+    private final AtomicLong resyncs = new AtomicLong();
+    private final long maxCatchUpNanos;
 
     /**
      * @param initialBpm   Initial tempo in beats per minute (e.g. 130.0).
@@ -46,7 +63,13 @@ public final class PrecisionClock implements AutoCloseable {
      * @param tickListener Listener invoked on every clock tick, on the clock thread.
      */
     public PrecisionClock(double initialBpm, int ppq, Consumer<TickEvent> tickListener) {
+        this(initialBpm, ppq, tickListener, MAX_CATCH_UP_NANOS);
+    }
+
+    /** As the public constructor, with the lateness above which the timeline is re-anchored. */
+    PrecisionClock(double initialBpm, int ppq, Consumer<TickEvent> tickListener, long maxCatchUpNanos) {
         checkBpm(initialBpm);
+        this.maxCatchUpNanos = maxCatchUpNanos;
         if (ppq <= 0) throw new IllegalArgumentException("PPQ must be positive: " + ppq);
         this.bpmReference = new AtomicReference<>(initialBpm);
         this.ppq = ppq;
@@ -59,6 +82,7 @@ public final class PrecisionClock implements AutoCloseable {
     public synchronized void start() {
         if (running.compareAndSet(false, true)) {
             this.tickCounter = 0;
+            this.resyncs.set(0);
             this.startNanos = System.nanoTime();
 
             this.clockThread = Thread.ofPlatform()
@@ -74,7 +98,8 @@ public final class PrecisionClock implements AutoCloseable {
 
         while (running.get() && !Thread.currentThread().isInterrupted()) {
             double currentBpm = bpmReference.get();
-            targetNanos += computeNanosPerTick(currentBpm, ppq);
+            long nanosPerTick = computeNanosPerTick(currentBpm, ppq);
+            targetNanos += nanosPerTick;
 
             waitAccurate(targetNanos);
             if (!running.get()) {
@@ -82,6 +107,12 @@ public final class PrecisionClock implements AutoCloseable {
             }
 
             long actualNanos = System.nanoTime();
+            long behindNanos = actualNanos - targetNanos;
+            if (behindNanos >= Math.max(nanosPerTick, maxCatchUpNanos)) {
+                targetNanos = actualNanos;
+                resyncs.incrementAndGet();
+                System.err.printf("[PrecisionClock] %.1f ms behind: timeline re-anchored%n", behindNanos / 1e6);
+            }
             TickEvent event = new TickEvent(tickCounter++, targetNanos, actualNanos, currentBpm, ppq);
 
             try {
@@ -131,6 +162,11 @@ public final class PrecisionClock implements AutoCloseable {
 
     public double getBpm() {
         return bpmReference.get();
+    }
+
+    /** Times since {@link #start()} the timeline was re-anchored after the clock fell behind. */
+    public long resyncCount() {
+        return resyncs.get();
     }
 
     public boolean isRunning() {
