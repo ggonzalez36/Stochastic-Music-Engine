@@ -29,7 +29,7 @@ Cada semilla (`--seed`) da un track distinto, y **la misma semilla siempre da el
 
 `--preview` agrega un WAV mezclado y masterizado con el motor de síntesis del proyecto: batería tipo 909 afinada a la tónica, rumble, 303 con slides, supersaws, sidechain, reverb, delay y limitador. Sirve para juzgar y comparar versiones. Tarda unos 15 segundos por track y cada WAV ocupa unos 60 MB. Para el lanzamiento final, lo ideal sigue siendo producirlo con tus sonidos en el DAW.
 
-Apunta el número de semilla que elijas: con él puedes volver a generar exactamente ese track cuando quieras.
+Apunta el número de semilla que elijas: con él puedes volver a generar exactamente ese track cuando quieras, con esta misma versión del programa. Las semillas de versiones anteriores a la del [CHANGELOG](../CHANGELOG.md) dan ahora tracks distintos: si guardaste una semilla de antes, conserva también el `.mid`.
 
 ---
 

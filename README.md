@@ -270,8 +270,8 @@ The renderer composes a complete track (about 5–7 minutes) in one of five genr
 | Option | Meaning |
 |---|---|
 | `GENRE` | `all`, `techno`, `melodic-techno`, `acid-techno`, `trance` or `hard-trance` |
-| `--seed N` | Random seed. **The same seed always gives exactly the same track**, so a version you like can be rendered again at any time. |
-| `--variants K` | Render K versions with seeds N .. N+K-1. |
+| `--seed N` | Random seed. **The same seed always gives exactly the same track**, so a version you like can be rendered again at any time. Seeds rendered before the change in [CHANGELOG.md](CHANGELOG.md) give different tracks now. |
+| `--variants K` | Render K versions with seeds N .. N+K-1. Adjacent seeds give independent tracks. |
 | `--out DIR` | Output folder (default `output\`, ignored by git). |
 | `--preview` | Also write a mixed and mastered WAV with the built-in synth engine (see [6.E](#e-the-studio-preview-engine)). About 15 seconds per track. |
 | `--preview-gm` | Also write a plain General MIDI WAV with the JDK synth (sounds like an old game console; only useful to check notes). |
