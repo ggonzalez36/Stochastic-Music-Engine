@@ -1,6 +1,10 @@
-package com.algorithmic.music.render;
+package com.algorithmic.music.application;
 
+import com.algorithmic.music.adapter.GervillPreviewRenderer;
 import com.algorithmic.music.adapter.JavaSoundMidiFileWriter;
+import com.algorithmic.music.adapter.JavaSoundWavWriter;
+import com.algorithmic.music.genre.GenreProfile;
+import com.algorithmic.music.genre.Genres;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -17,14 +21,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * Pins the exact bytes of the exported MIDI file and track sheet for fixed seeds, so a refactor of
- * the export path cannot change the output unnoticed.
+ * Pins the exact bytes of the exported MIDI file and track sheet for fixed seeds, rendered through
+ * the same use case and Java Sound adapters as {@code RenderMain}, so a refactor of the export path
+ * cannot change the output unnoticed.
  *
  * <p>A change that is meant to alter the music (or the sheet) will fail here: check the new output
  * by ear or in a DAW, then replace the hashes with the ones printed in the failure message.
  */
 class GoldenOutputTest {
-
     /** SHA-256 of {@code <stem>.mid} and {@code <stem>.md}, recorded with {@code render all --variants 2}. */
     private static final Map<String, String[]> GOLDEN = Map.ofEntries(
         Map.entry("techno_132bpm_4A_seed1", new String[]{
@@ -60,17 +64,17 @@ class GoldenOutputTest {
     );
 
     static Stream<Arguments> genresAndSeeds() {
-        return Songs.genreIds().flatMap(id -> Stream.of(Arguments.of(id, 1L), Arguments.of(id, 2L)));
+        return Genres.all().stream().flatMap(g -> Stream.of(Arguments.of(g.id(), 1L), Arguments.of(g.id(), 2L)));
     }
 
     @ParameterizedTest(name = "{0} seed {1}")
     @MethodSource("genresAndSeeds")
     void exportedFilesMatchTheRecordedOutput(String genre, long seed, @TempDir Path dir) throws Exception {
-        Song song = Songs.of(Songs.genre(genre), seed);
-        String stem = song.fileStem();
+        GenreProfile profile = Genres.find(genre).orElseThrow();
+        new TrackRenderer(new JavaSoundMidiFileWriter(), new JavaSoundWavWriter(), new GervillPreviewRenderer())
+            .render(profile, seed, dir, false, false);
+        String stem = profile.compose(seed).fileStem();
         Path midi = dir.resolve(stem + ".mid");
-        new JavaSoundMidiFileWriter().write(MidiExporter.toMidiFile(song), midi);
-        TrackSheetWriter.write(song, dir.resolve(stem + ".md"), midi.getFileName().toString());
 
         String[] expected = GOLDEN.get(stem);
         assertNotNull(expected, "no recorded output for " + stem);
