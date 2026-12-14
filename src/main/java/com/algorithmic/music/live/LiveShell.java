@@ -230,7 +230,7 @@ public final class LiveShell {
         Path file = script;
         try {
             String source = Files.readString(file, StandardCharsets.UTF_8);
-            LiveProgram program = LiveScript.parse(source);
+            LiveProgram program = LiveScript.parse(source, player.latestProgram());
             player.submit(program);
             if (!engine.isRunning()) player.applyPendingNow();
         } catch (LiveScript.ScriptException e) {

@@ -6,6 +6,7 @@ import com.algorithmic.music.compose.Scale;
 import com.algorithmic.music.compose.StepPattern;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -69,6 +70,17 @@ public final class LiveScript {
     private LiveScript() {}
 
     public static LiveProgram parse(String source) throws ScriptException {
+        return parse(source, null);
+    }
+
+    /**
+     * Parses a new version of a script. Pitched tracks without an explicit {@code ch} keep the
+     * channel they had in {@code previous}, so adding or reordering tracks mid-set never moves an
+     * existing part onto another instrument.
+     *
+     * @param previous The version currently playing (or queued), or null for a fresh start.
+     */
+    public static LiveProgram parse(String source, LiveProgram previous) throws ScriptException {
         double bpm = 130;
         Key key = Key.of("A", Scale.NATURAL_MINOR);
         int quantize = 1;
@@ -111,13 +123,26 @@ public final class LiveScript {
             }
         }
 
-        // Pitched tracks get channels 1, 2, 3... in script order (skipping 10, the drum channel).
+        // Pitched tracks keep their channel from the previous version when it is still free; new ones
+        // get the lowest free channels in script order (skipping 10, the drum channel).
+        Map<String, Integer> previousChannels = new HashMap<>();
+        if (previous != null) {
+            for (LiveTrack t : previous.tracks()) {
+                if (t.kind() != LiveTrack.Kind.DRUM) previousChannels.put(t.name().toLowerCase(Locale.ROOT), t.channel());
+            }
+        }
         List<LiveTrack> tracks = new ArrayList<>();
         int nextChannel = 0;
         Set<Integer> used = new HashSet<>();
         for (PendingTrack p : pending) if (p.channel >= 0) used.add(p.channel);
+        Map<PendingTrack, Integer> kept = new HashMap<>();
         for (PendingTrack p : pending) {
-            int channel = p.channel;
+            if (p.channel >= 0 || p.kind == LiveTrack.Kind.DRUM) continue;
+            Integer old = previousChannels.get(p.name.toLowerCase(Locale.ROOT));
+            if (old != null && old != DRUM_CHANNEL && used.add(old)) kept.put(p, old);
+        }
+        for (PendingTrack p : pending) {
+            int channel = kept.getOrDefault(p, p.channel);
             if (channel < 0) {
                 if (p.kind == LiveTrack.Kind.DRUM) {
                     channel = DRUM_CHANNEL;

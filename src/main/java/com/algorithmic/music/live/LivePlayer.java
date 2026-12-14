@@ -106,6 +106,12 @@ public final class LivePlayer implements VoiceGenerator {
         return current.get();
     }
 
+    /** The most recently submitted program: the queued one if any, else the one playing. */
+    public LiveProgram latestProgram() {
+        LiveProgram next = pending.get();
+        return next != null ? next : current.get();
+    }
+
     public long currentBar() {
         return currentBar;
     }
