@@ -14,6 +14,8 @@ En PowerShell, desde la carpeta del proyecto:
 .\render.bat all
 ```
 
+En Linux o macOS, desde una terminal, los scripts terminan en `.sh` y aceptan las mismas opciones: `./render.sh all`, `./live.sh live/techno.live`.
+
 Crea `output\` con una carpeta por género (techno, melodic-techno, acid-techno, trance, hard-trance). En cada una hay:
 
 - **`.mid`**: el track completo, con una pista por instrumento y cada sonido de batería por separado.
