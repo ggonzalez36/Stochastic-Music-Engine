@@ -344,7 +344,7 @@ Write a short script that describes a groove, start the shell, and **edit the sc
 
 Then type `play`, open the `.live` file in any editor (`edit` opens it with the system default), change something and save. Example scripts for each genre are in `live\`.
 
-To play your DAW's instruments live, create a loopMIDI port (section 5), pass it with `--port`, and arm one DAW track per MIDI channel: drums arrive on channel 10, and pitched tracks get channels 1, 2, 3... in script order, or the one you set with `ch`.
+To play your DAW's instruments live, create a loopMIDI port (section 5), pass it with `--port`, and arm one DAW track per MIDI channel: drums arrive on channel 10, and pitched tracks get channels 1, 2, 3... in script order, or the one you set with `ch`. Once a track has a channel it keeps it on every save, so adding or reordering tracks mid-set never moves a part to another instrument.
 
 ### B. Script Language
 
@@ -403,7 +403,7 @@ Chord numerals refer to the key's scale degrees and are case-insensitive: in a m
 | `load FILE` / `new FILE` | Load a script and watch it, or create one from a starter template |
 | `edit` | Open the current script in the system editor |
 | `play` / `stop` | Start from bar 1, stop and send All Notes Off |
-| `bpm N` | Change the tempo now; the script's `bpm` applies again on its next save |
+| `bpm N` | Change the tempo now (40–300); the script's `bpm` applies again on its next save |
 | `mute T [T..]` / `unmute T` | Silence or restore tracks immediately |
 | `solo T` / `unsolo` | Hear one track alone |
 | `status` | Bar, version, tempo, key and every track with its mute/solo state |

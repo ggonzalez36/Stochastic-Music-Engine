@@ -84,7 +84,7 @@ Escribe `play`. Abre `live\techno.live` en tu editor (o escribe `edit`), cambia 
 ### Que suene con los sintes de tu DAW
 
 1. Crea un puerto en loopMIDI (por ejemplo `loopMIDI Port 1`).
-2. En el DAW, activa ese puerto como entrada MIDI y crea una pista por canal: la batería llega por el canal 10 y cada pista melódica por el 1, 2, 3… en el orden del script (o el que pongas con `ch`).
+2. En el DAW, activa ese puerto como entrada MIDI y crea una pista por canal: la batería llega por el canal 10 y cada pista melódica por el 1, 2, 3… en el orden del script (o el que pongas con `ch`). Una vez asignado, cada pista conserva su canal al guardar, así que añadir o reordenar pistas en directo no cambia el instrumento de las demás.
 3. Arranca con ese puerto:
 
 ```powershell
