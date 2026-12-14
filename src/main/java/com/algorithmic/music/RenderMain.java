@@ -1,12 +1,12 @@
 package com.algorithmic.music;
 
+import com.algorithmic.music.adapter.GervillPreviewRenderer;
 import com.algorithmic.music.adapter.JavaSoundMidiFileWriter;
 import com.algorithmic.music.adapter.JavaSoundWavWriter;
 import com.algorithmic.music.audio.StudioRenderer;
 import com.algorithmic.music.genre.GenreProfile;
 import com.algorithmic.music.genre.Genres;
 import com.algorithmic.music.render.MidiExporter;
-import com.algorithmic.music.render.PreviewRenderer;
 import com.algorithmic.music.render.Song;
 import com.algorithmic.music.render.TrackSheetWriter;
 
@@ -103,7 +103,7 @@ public final class RenderMain {
         if (previewGm) {
             File wav = dir.resolve(stem + "_preview_gm.wav").toFile();
             try {
-                PreviewRenderer.renderWav(JavaSoundMidiFileWriter.toSequence(MidiExporter.toMidiFile(song)), song.bpm(), wav);
+                new GervillPreviewRenderer().renderWav(MidiExporter.toMidiFile(song), song.bpm(), wav.toPath());
                 System.out.println("                GM preview -> " + wav.getPath());
             } catch (IllegalStateException e) {
                 System.err.println("                GM preview skipped: " + e.getMessage());
