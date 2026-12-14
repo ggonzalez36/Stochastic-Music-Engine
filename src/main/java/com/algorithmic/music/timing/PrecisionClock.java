@@ -107,13 +107,15 @@ public final class PrecisionClock implements AutoCloseable {
             }
 
             long actualNanos = System.nanoTime();
+            long scheduledNanos = targetNanos;
             long behindNanos = actualNanos - targetNanos;
             if (behindNanos >= Math.max(nanosPerTick, maxCatchUpNanos)) {
                 targetNanos = actualNanos;
                 resyncs.incrementAndGet();
                 System.err.printf("[PrecisionClock] %.1f ms behind: timeline re-anchored%n", behindNanos / 1e6);
             }
-            TickEvent event = new TickEvent(tickCounter++, targetNanos, actualNanos, currentBpm, ppq);
+            // The event keeps the slot the tick missed, so its jitter still shows the stall.
+            TickEvent event = new TickEvent(tickCounter++, scheduledNanos, actualNanos, currentBpm, ppq);
 
             try {
                 tickListener.accept(event);

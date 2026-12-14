@@ -170,9 +170,11 @@ class PrecisionClockTest {
         long burstWindow = stallEnd[0] + tickNanos / 2;
         long firedInBurst = times.stream().filter(t -> t >= stallEnd[0] && t < burstWindow).count();
         assertTrue(firedInBurst <= 1, firedInBurst + " ticks fired within half a tick of the stall ending");
-        assertTrue(ticks.get(4).scheduledNanos() >= stallEnd[0], "tick 4 must be rescheduled after the stall");
-        assertEquals(tickNanos, ticks.get(5).scheduledNanos() - ticks.get(4).scheduledNanos(),
-            "the ticks after the stall keep their normal spacing");
+        assertEquals(tickNanos, ticks.get(5).scheduledNanos() - ticks.get(4).actualNanos(),
+            "the ticks after the stall keep their normal spacing from the re-anchored tick");
+        // The re-anchored tick still reports how late it was, so jitter statistics see the stall.
+        assertTrue(ticks.get(4).jitterNanos() >= 200_000_000L,
+            "tick 4 must report the stall, jitter " + ticks.get(4).jitterNanos() / 1e6 + " ms");
     }
 
     private static void sleepMillis(long millis) {
