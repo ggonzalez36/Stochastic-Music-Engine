@@ -77,10 +77,12 @@ public final class LiveScript {
         List<PendingTrack> pending = new ArrayList<>();
         Set<String> names = new HashSet<>();
 
+        // Windows Notepad saves UTF-8 with a byte order mark, which would otherwise glue onto line 1.
+        if (source.startsWith("\uFEFF")) source = source.substring(1);
         String[] lines = source.split("\\R", -1);
         for (int i = 0; i < lines.length; i++) {
             int lineNo = i + 1;
-            String line = stripComment(lines[i]).trim();
+            String line = stripComment(lines[i]).strip();
             if (line.isEmpty()) continue;
             String[] tokens = line.split("\\s+");
             String head = tokens[0].toLowerCase(Locale.ROOT);
