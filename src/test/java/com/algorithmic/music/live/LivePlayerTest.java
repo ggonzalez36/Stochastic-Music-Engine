@@ -123,6 +123,28 @@ class LivePlayerTest {
         assertTrue(c.controls.stream().allMatch(v -> v[1] == 74), "only CC 74 expected");
     }
 
+    @Test
+    void aFailingTrackDoesNotSilenceTheOthers() throws Exception {
+        LiveProgram valid = LiveScript.parse("kick x... x... x... x...\nstab x... chords VI oct 4");
+        // The parser rejects oct 0 for this chord, so build the broken track directly: it stands
+        // for any track that throws while playing.
+        List<LiveTrack> tracks = new ArrayList<>(valid.tracks());
+        LiveTrack stab = tracks.get(1);
+        tracks.set(1, new LiveTrack(stab.name(), stab.line(), stab.kind(), stab.pattern(), stab.channel(),
+            stab.drumNote(), stab.degrees(), stab.chordRoots(), stab.chordVoices(), stab.barsPerChord(), 0,
+            stab.velocity(), stab.lengthSteps(), stab.probability(), stab.controls()));
+        List<String> log = new ArrayList<>();
+        LivePlayer logged = new LivePlayer(c, log::add, _ -> { });
+        logged.submit(new LiveProgram(valid.bpm(), valid.key(), 1, 50, 0, tracks));
+
+        c.run(logged, 0, BAR * 2);
+
+        assertEquals(8, c.count(KICK), "the kick must keep playing");
+        assertEquals(8, c.notes.size(), "only the kick plays: " + c.notes);
+        long errors = log.stream().filter(m -> m.contains("'stab'")).count();
+        assertEquals(1, errors, "the failure is reported once, not on every tick: " + log);
+        assertTrue(log.stream().anyMatch(m -> m.contains("line 2")), log.toString());
+    }
     /** Simulated clock plus an output port that records what it receives. */
     private static final class Capture implements OutputPort {
         final List<NoteEvent> notes = new ArrayList<>();

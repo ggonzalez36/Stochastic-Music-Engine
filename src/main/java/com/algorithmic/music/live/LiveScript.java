@@ -1,10 +1,12 @@
 package com.algorithmic.music.live;
 
 import com.algorithmic.music.compose.Key;
+import com.algorithmic.music.compose.Progression;
 import com.algorithmic.music.compose.Scale;
 import com.algorithmic.music.compose.StepPattern;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -61,10 +63,24 @@ public final class LiveScript {
         "vel", "oct", "len", "ch", "prob", "note", "notes", "roots", "chords", "arp", "bars", "cc");
     private static final String[] NUMERALS = {"i", "ii", "iii", "iv", "v", "vi", "vii"};
     private static final int DRUM_CHANNEL = 9;
+    /** Tempo range accepted by scripts and by the shell's {@code bpm} command. */
+    public static final double MIN_BPM = 40;
+    public static final double MAX_BPM = 300;
 
     private LiveScript() {}
 
     public static LiveProgram parse(String source) throws ScriptException {
+        return parse(source, null);
+    }
+
+    /**
+     * Parses a new version of a script. Pitched tracks without an explicit {@code ch} keep the
+     * channel they had in {@code previous}, so adding or reordering tracks mid-set never moves an
+     * existing part onto another instrument.
+     *
+     * @param previous The version currently playing (or queued), or null for a fresh start.
+     */
+    public static LiveProgram parse(String source, LiveProgram previous) throws ScriptException {
         double bpm = 130;
         Key key = Key.of("A", Scale.NATURAL_MINOR);
         int quantize = 1;
@@ -73,17 +89,19 @@ public final class LiveScript {
         List<PendingTrack> pending = new ArrayList<>();
         Set<String> names = new HashSet<>();
 
+        // Windows Notepad saves UTF-8 with a byte order mark, which would otherwise glue onto line 1.
+        if (source.startsWith("\uFEFF")) source = source.substring(1);
         String[] lines = source.split("\\R", -1);
         for (int i = 0; i < lines.length; i++) {
             int lineNo = i + 1;
-            String line = stripComment(lines[i]).trim();
+            String line = stripComment(lines[i]).strip();
             if (line.isEmpty()) continue;
             String[] tokens = line.split("\\s+");
             String head = tokens[0].toLowerCase(Locale.ROOT);
             switch (head) {
                 case "bpm" -> {
                     bpm = number(tokens, 1, lineNo, "bpm");
-                    if (bpm < 40 || bpm > 300) throw new ScriptException(lineNo, "bpm must be between 40 and 300");
+                    if (!isValidBpm(bpm)) throw new ScriptException(lineNo, "bpm must be between " + (int) MIN_BPM + " and " + (int) MAX_BPM);
                 }
                 case "key" -> key = parseKey(tokens, lineNo);
                 case "quantize" -> {
@@ -105,13 +123,26 @@ public final class LiveScript {
             }
         }
 
-        // Pitched tracks get channels 1, 2, 3... in script order (skipping 10, the drum channel).
+        // Pitched tracks keep their channel from the previous version when it is still free; new ones
+        // get the lowest free channels in script order (skipping 10, the drum channel).
+        Map<String, Integer> previousChannels = new HashMap<>();
+        if (previous != null) {
+            for (LiveTrack t : previous.tracks()) {
+                if (t.kind() != LiveTrack.Kind.DRUM) previousChannels.put(t.name().toLowerCase(Locale.ROOT), t.channel());
+            }
+        }
         List<LiveTrack> tracks = new ArrayList<>();
         int nextChannel = 0;
         Set<Integer> used = new HashSet<>();
         for (PendingTrack p : pending) if (p.channel >= 0) used.add(p.channel);
+        Map<PendingTrack, Integer> kept = new HashMap<>();
         for (PendingTrack p : pending) {
-            int channel = p.channel;
+            if (p.channel >= 0 || p.kind == LiveTrack.Kind.DRUM) continue;
+            Integer old = previousChannels.get(p.name.toLowerCase(Locale.ROOT));
+            if (old != null && old != DRUM_CHANNEL && used.add(old)) kept.put(p, old);
+        }
+        for (PendingTrack p : pending) {
+            int channel = kept.getOrDefault(p, p.channel);
             if (channel < 0) {
                 if (p.kind == LiveTrack.Kind.DRUM) {
                     channel = DRUM_CHANNEL;
@@ -159,6 +190,18 @@ public final class LiveScript {
                     for (int r : chordRoots) key.midi(r + 2 * chordVoices + 7, oct);
                 } catch (IllegalArgumentException e) {
                     throw new ScriptException(line, "track '" + name + "': notes out of MIDI range at oct " + oct);
+                }
+            }
+            if (kind == LiveTrack.Kind.CHORDS) {
+                // Same search range as LivePlayer, so a chord that cannot be voiced fails here.
+                int tonic = key.midi(0, oct);
+                for (int r : chordRoots) {
+                    try {
+                        new Progression(key, 1, r).voicing(0, chordVoices, tonic - 7, tonic + 19, null);
+                    } catch (IllegalStateException e) {
+                        throw new ScriptException(line, "track '" + name + "': chord " + NUMERALS[r].toUpperCase(Locale.ROOT)
+                            + " has no voicing at oct " + oct + " (try oct 1..6)");
+                    }
                 }
             }
             return new LiveTrack(name, line, kind, pattern, resolvedChannel, drumNote, degrees, chordRoots,
@@ -270,6 +313,11 @@ public final class LiveScript {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** True for a finite tempo in {@link #MIN_BPM}..{@link #MAX_BPM}; false for NaN and infinities. */
+    public static boolean isValidBpm(double bpm) {
+        return bpm >= MIN_BPM && bpm <= MAX_BPM;
+    }
 
     private static Key parseKey(String[] tokens, int lineNo) throws ScriptException {
         if (tokens.length < 2) throw new ScriptException(lineNo, "key needs a tonic, e.g. key F minor");
