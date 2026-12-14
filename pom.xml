@@ -14,6 +14,15 @@
         Stochastic algorithmic composition engine in Java 25: order-2 Markov chains, Vose's alias
         method, a drift-free precision clock, and ports-and-adapters MIDI and tracing output.
     </description>
+    <url>https://github.com/ggonzalez36/Stochastic-Music-Engine</url>
+
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

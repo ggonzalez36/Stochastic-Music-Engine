@@ -1,6 +1,7 @@
 # Stochastic Music Engine (Java, Markov Chains, MIDI)
 
 [![CI](https://github.com/ggonzalez36/Stochastic-Music-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/ggonzalez36/Stochastic-Music-Engine/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 An algorithmic music generator written in Java 25. It learns note transitions from small built-in corpora with **order-2 Markov chains**, samples the next note in $O(1)$ with **Vose's alias method**, sequences four voices (lead, bass, pads, drums) on a drift-free clock with virtual-thread note-offs, and sends the result as **MIDI** to the Java software synthesizer or to a DAW (Ableton Live, Logic Pro, Reaper, FL Studio, Bitwig) through a virtual MIDI port. The code follows **Domain-Driven Design (DDD)** naming and a **ports-and-adapters (hexagonal)** design, so composition logic is independent from MIDI output.
 
@@ -486,3 +487,9 @@ Thanks to clean separation of concerns:
 2.  **New Scales & Harmonies**: Add a `Scale`, or train a `MotifGenerator` on new degree sequences inside the genre.
 3.  **New live-stream voice roles**: Implement the `VoiceGenerator` interface (e.g., `HouseGrooveVoiceGenerator`, `VocalChopVoiceGenerator`).
 4.  **Unchanged Sequencer Core**: The precision clock and the MIDI adapters do not need to change to drive a new genre library.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 ggonzalez36.
