@@ -8,15 +8,15 @@ There are three ways to use it:
 
 | Mode | Command | What you get |
 |---|---|---|
-| **Render tracks** | `render.bat all` | Complete, DJ-ready tracks in five genres (techno, melodic techno, acid techno, trance, hard trance) as multitrack MIDI for your DAW, plus a production sheet per track. See [section 6](#6-rendering-dj-ready-tracks). |
-| **Live coding** | `live.bat live\techno.live` | A shell that plays a pattern script and reloads it every time you save, so you make music by editing code while it plays. See [section 7](#7-live-coding-shell). |
-| **Generative stream** | `run.bat` | The original endless acid-techno generator, streamed live over MIDI. |
+| **Render tracks** | `render.bat all` (Windows) or `./render.sh all` (Linux, macOS) | Complete, DJ-ready tracks in five genres (techno, melodic techno, acid techno, trance, hard trance) as multitrack MIDI for your DAW, plus a production sheet per track. See [section 6](#6-rendering-dj-ready-tracks). |
+| **Live coding** | `live.bat live\techno.live` or `./live.sh live/techno.live` | A shell that plays a pattern script and reloads it every time you save, so you make music by editing code while it plays. See [section 7](#7-live-coding-shell). |
+| **Generative stream** | `run.bat` or `./run.sh` | The original endless acid-techno generator, streamed live over MIDI. |
 
 **Guía en español:** [docs/GUIA-ES.md](docs/GUIA-ES.md) explica paso a paso cómo generar los tracks, producirlos en el DAW, mezclarlos en una DDJ y tocar en vivo editando código.
 
 > **Scope:** personal project; the training corpora are small hand-written note sequences.
 > - **Implemented:** order-2 Markov chain with backoff to order-1 and a global prior, Vose's alias sampler (seedable for reproducible output), immutable value objects (Java records), a park-then-spin precision clock on an absolute timeline, four voice generators with an 8-section song conductor, virtual-thread note scheduling, and MIDI / logging / composite output adapters. An offline renderer composes full tracks in five genres with DJ-safe arrangements and exports type-1 MIDI. A live-coding shell hot-reloads pattern scripts on the bar line. A JUnit 5 suite (`./mvnw verify`) covers the maths, every genre over five seeds, MIDI export, the live language and hot swap, the clock and the engine; CI runs it on Linux, Windows and macOS.
-> - **Measured (one Windows 10 desktop, JDK 25, 60 s headless run, MIDI driver not included):** clock jitter per tick has a median of about 10 µs, p99 about 4 ms and max about 8 ms. The tail comes from the OS preempting the clock thread; a wider spin window did not reduce it. Live timing therefore depends on the OS scheduler and the MIDI driver. The logging adapter prints the average and maximum jitter of each run on exit.
+> - **Measured (clock only, MIDI driver not included):** `bench.sh` / `bench.bat` measure how late each tick of `PrecisionClock` fires. On a 4-vCPU Linux cloud VM with JDK 25 (two runs of 10,000 ticks at 133 BPM and PPQ 24), the median was 5–6 µs and p99 39–46 µs, but p99.9 was 1.2–2.6 ms and the maximum 9–18 ms: 11 and 21 of 10,000 ticks were more than 1 ms late. Jitter is not zero. The tail comes from the OS preempting the clock thread and changes a lot from run to run (with every core busy, the maximum was 38 ms in one run and 5.5 ms in the next), so live timing depends on the OS scheduler, the load on the machine and the MIDI driver. [Option 4](#option-4-measure-clock-jitter) has the full table and the commands to reproduce it. An earlier 60 s run on a Windows 10 desktop (about 530 ticks at PPQ 4, measured before the benchmark existed) gave a median of about 10 µs, p99 about 4 ms and max about 8 ms.
 > - **Sound:** the renderer writes MIDI for your DAW and, with `--preview`, a mixed and mastered WAV made by a built-in synth engine (909-style drums tuned to the key, sub rumble, monophonic 303, supersaws, sidechain, reverb, delay and a limiter). The preview is good for judging and comparing tracks; a release still benefits from your own sounds, mix and master in a DAW.
 > - **Planned:** the extra libraries described in the [Roadmap](#8-roadmap-upcoming-sound-libraries--genre-expansions).
 
@@ -95,8 +95,8 @@ There are three ways to use it:
 1. **Precision Clock (`PrecisionClock`)**:
    - **No `Thread.sleep()`**: Avoids coarse OS sleep quantization, which can add milliseconds of jitter on common schedulers.
    - **Drift-Free Timeline**: Operates on an absolute timeline reference ($t_k = t_0 + k \cdot \Delta t_{\text{tick}}$). Processing latency on tick $k$ does not propagate to tick $k+1$.
-   - **Hybrid Park/Spin**: Employs `LockSupport.parkNanos()` for the coarse interval, followed by a `Thread.onSpinWait()` loop during the final 2 ms, because OS timers (notably on Windows) overshoot a park by up to several milliseconds. This costs about 2% of one core.
-   - **Dedicated platform thread**: The clock loop runs on a max-priority platform thread. A parked virtual thread is resumed through the shared ForkJoinPool scheduler; in the same 60 s test that measured p99 15 ms and max 40 ms, against 4 ms and 8 ms for the platform thread.
+   - **Hybrid Park/Spin**: Employs `LockSupport.parkNanos()` for the coarse interval, followed by a `Thread.onSpinWait()` loop during the final 2 ms, because OS timers (notably on Windows) overshoot a park by up to several milliseconds. This costs up to 2 ms of one core per tick: about 2% at PPQ 4 (the generative stream) and about 11% at PPQ 24 (the live shell).
+   - **Dedicated platform thread**: The clock loop runs on a max-priority platform thread. A parked virtual thread is resumed through the shared ForkJoinPool scheduler; in a 60 s run of `run.bat` on Windows it measured p99 15 ms and max 40 ms, against 4 ms and 8 ms for the platform thread. `Thread.MAX_PRIORITY` is only a hint, and Linux ignores it for unprivileged processes.
 
 2. **Polyphonic Orchestration**:
    - Evaluates the voices in order on every tick, on the clock thread. Each voice does O(1) work per tick, so this is cheaper and more predictable than forking threads per tick:
@@ -132,10 +132,11 @@ There are three ways to use it:
 Stochastic-Music-Engine/
 ├── pom.xml
 ├── README.md
-├── run.bat                          # One-click Windows runner (generative stream)
-├── render.bat                       # Offline renderer: DJ-ready tracks per genre
-├── live.bat                         # Live-coding shell
-├── build.bat                        # Recompilation script
+├── run.bat / run.sh                 # Generative stream (Windows / Linux, macOS)
+├── render.bat / render.sh           # Offline renderer: DJ-ready tracks per genre
+├── live.bat / live.sh               # Live-coding shell
+├── bench.bat / bench.sh             # Clock jitter benchmark
+├── build.bat / build.sh             # Compile into bin/ without Maven
 ├── mvnw, mvnw.cmd                   # Maven Wrapper: builds and tests with only a JDK installed
 ├── live/                            # Example live scripts, one per genre
 └── src/
@@ -153,6 +154,8 @@ Stochastic-Music-Engine/
                         ├── audio/                           # Studio preview: synths, drums, mix, effects, master
                         ├── genre/                           # Techno, Melodic Techno, Acid, Trance, Hard Trance
                         ├── live/                            # LiveScript parser, LivePlayer, LiveShell
+                        ├── bench/
+                        │   └── JitterBenchmark.java         # Clock jitter percentiles (p50 ... max)
                         ├── domain/
                         │   ├── model/
                         │   │   ├── Pitch.java               # Value Object: MIDI, Hz, Octaves
@@ -193,10 +196,10 @@ Stochastic-Music-Engine/
 
 ### Prerequisites
 - **JDK 25 or newer** (e.g. Eclipse Temurin or Amazon Corretto). Both Maven and the scripts compile with `--release 25`. The code uses unnamed variables (`_`), which became final in Java 22, so it does not compile on JDK 21.
-- The Windows scripts (`build.bat`, `run.bat`) look for a local JDK 25 at `C:\Program Files\Java\jdk-25.0.4.1\` and otherwise use `java`/`javac` from `PATH`.
+- The scripts (`.bat` on Windows, `.sh` on Linux and macOS) use the JDK in `JAVA_HOME` when it is set, and otherwise `java`/`javac` from the `PATH`. They compile into `bin/` with `javac`, so they do not need Maven.
 
-### Option 1: One-Click Execution (Windows)
-Double-click **`run.bat`** in the project root, or execute from PowerShell / CMD:
+### Option 1: Scripts
+On Windows, double-click **`run.bat`** in the project root, or execute from PowerShell / CMD. On Linux and macOS, use `./run.sh` with the same arguments.
 ```powershell
 # Continuous live playback:
 .\run.bat
@@ -211,7 +214,14 @@ Double-click **`run.bat`** in the project root, or execute from PowerShell / CMD
 
 ### Option 2: Run with Maven
 ```bash
-mvn clean compile exec:java
+mvn clean compile exec:java          # generative stream (Main), inside Maven's JVM
+```
+
+The `render`, `live` and `bench` profiles start a separate JVM, so they can pass the flags the renderer needs (`-Xmx3g`, `--add-exports`). Program arguments go in `-Dargs` (`mvnw.cmd` on Windows):
+```bash
+./mvnw -q -Prender compile exec:exec -Dargs="techno --seed 1 --preview"
+./mvnw -q -Plive compile exec:exec -Dargs="live/techno.live --log"
+./mvnw -q -Pbench compile exec:exec -Dargs="--ppq 24 --ticks 10000"
 ```
 
 ### Option 3: Run the Tests
@@ -228,9 +238,39 @@ Only a JDK 25 is needed; the Maven Wrapper downloads Maven on first use.
 | `MidiExporterTest` | Exported MIDI read back: tempo, markers, every note at its tick, no stuck notes |
 | `LiveScriptTest`, `LivePlayerTest` | Example scripts, error lines, bar-line hot swap, quantize, mute/solo, swing, harmony, CC LFOs (simulated clock) |
 | `PrecisionClockTest`, `TickEventTest`, `ReactivePolyphonicEngineTest` | Tick order and absolute grid, tempo changes, stop, retrigger and note-off handling |
+| `JitterBenchmarkTest` | Percentile maths and options of the jitter benchmark (the benchmark itself is not a test) |
 | `StudioPreviewTest` (`-Pslow`) | Preview WAV: no clipping, -1 dBFS peak, loudness, breakdown contrast, byte-identical re-renders |
 
 Tests are deterministic (seeded) and headless: none needs an audio or MIDI device.
+
+### Option 4: Measure Clock Jitter
+`JitterBenchmark` runs the real `PrecisionClock` and records how late each tick fires against its scheduled time (`actualNanos - scheduledNanos`). The listener only stores that number, so the result describes the clock and the OS scheduler, not the voices or the MIDI driver. Warmup ticks are discarded.
+
+```bash
+./bench.sh                                   # 133 BPM, PPQ 24 (the live shell), 10,000 ticks, about 3.5 min
+./bench.sh --ppq 4 --ticks 3000              # PPQ 4, the grid of the generative stream, about 6 min
+./bench.sh --load 4 --csv out/jitter.csv     # 4 busy threads compete for the CPU; raw samples to a CSV
+./mvnw -q -Pbench compile exec:exec -Dargs="--ppq 24"   # the same through Maven
+```
+On Windows, use `bench.bat` with the same options.
+
+Results from two runs of each command on a 4-vCPU Linux cloud VM (kernel 6.1, Temurin 25.0.5.1), 133 BPM:
+
+| Run | Ticks | p50 | p90 | p99 | p99.9 | Max | Ticks > 1 ms late |
+|---|---|---|---|---|---|---|---|
+| PPQ 24, idle (1) | 10,000 | 5.4 µs | 7.3 µs | 39 µs | 1.17 ms | 9.34 ms | 11 |
+| PPQ 24, idle (2) | 10,000 | 6.0 µs | 8.8 µs | 46 µs | 2.55 ms | 18.0 ms | 21 |
+| PPQ 4, idle (1) | 3,000 | 6.6 µs | 9.1 µs | 38 µs | 1.02 ms | 3.64 ms | 4 |
+| PPQ 4, idle (2) | 3,000 | 6.2 µs | 8.7 µs | 52 µs | 1.02 ms | 3.24 ms | 4 |
+| PPQ 24, 4 busy threads (1) | 10,000 | 3.9 µs | 7.1 µs | 22 µs | 1.70 ms | 38.2 ms | 14 |
+| PPQ 24, 4 busy threads (2) | 10,000 | 4.0 µs | 7.5 µs | 24 µs | 78 µs | 5.47 ms | 5 |
+
+How to read it:
+- Up to p99 the clock is within tens of microseconds. In the last 0.1 % of ticks the OS preempts the thread, and that tail is milliseconds long.
+- p99.9 rests on the 10 slowest ticks of 10,000 (3 of 3,000 at PPQ 4), and the maximum on one tick, so both move a lot between runs, as the pairs above show. Use more `--ticks` and several runs before comparing tails.
+- A cloud VM shares its CPUs with other guests, so a desktop may do better or worse. These figures are not from Windows or macOS; run `bench.bat` or `./bench.sh` there to compare.
+- `Thread.MAX_PRIORITY` has no effect on Linux without privileges, so a loaded machine affects the clock directly.
+- After a stall of at least one tick and 20 ms, the clock re-anchors its timeline instead of firing the overdue ticks in a burst. The benchmark still counts the full delay of that tick and prints how many times it happened.
 
 ---
 
@@ -266,6 +306,7 @@ The renderer composes a complete track (about 5–7 minutes) in one of five genr
 .\render.bat trance --variants 5              # five trance versions, seeds 1..5, to pick the best
 .\render.bat acid-techno --seed 42 --preview  # one track plus a quick preview WAV
 ```
+On Linux and macOS, use `./render.sh` with the same options (for example `./render.sh all`).
 
 | Option | Meaning |
 |---|---|
@@ -341,6 +382,7 @@ Write a short script that describes a groove, start the shell, and **edit the sc
 .\live.bat live\acid.live --port "loopMIDI Port 1"       # a specific MIDI port (route it to your DAW)
 .\live.bat live\trance.live --log                        # no MIDI: print every note (testing without audio)
 ```
+On Linux and macOS, use `./live.sh live/techno.live` with the same options.
 
 Then type `play`, open the `.live` file in any editor (`edit` opens it with the system default), change something and save. Example scripts for each genre are in `live\`.
 

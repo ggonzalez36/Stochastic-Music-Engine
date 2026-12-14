@@ -26,12 +26,18 @@ import java.util.function.Consumer;
  * hot swap) still see it. {@link #resyncCount()} reports how often this happened.
  *
  * <p>The loop runs on a dedicated max-priority <em>platform</em> thread. A parked virtual thread is
- * resumed through the shared ForkJoinPool scheduler; on Windows that measured a p99 jitter of
- * several milliseconds, against about 0.3 ms for a platform thread with a 2 ms spin window.
+ * resumed through the shared ForkJoinPool scheduler, which added milliseconds to the p99 in a 60 s
+ * run on Windows. The priority is only a hint: Linux ignores it for unprivileged processes.
+ *
+ * <p>Jitter is not zero. The OS can preempt the clock thread, so the tail depends on the scheduler
+ * and the load on the machine. {@link com.algorithmic.music.bench.JitterBenchmark} measures it.
  */
 public final class PrecisionClock implements AutoCloseable {
 
-    /** Final spin window. Costs about 2 ms of one core per tick (~2% at 133 BPM, PPQ 4). */
+    /**
+     * Final spin window. Costs up to 2 ms of one core per tick: about 2% at 133 BPM and PPQ 4, and
+     * about 11% at PPQ 24 (the live shell).
+     */
     static final long PARK_THRESHOLD_NANOS = 2_000_000L;
 
     /**

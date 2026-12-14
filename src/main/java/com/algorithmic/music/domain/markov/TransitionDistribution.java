@@ -10,7 +10,7 @@ import java.util.random.RandomGenerator;
 /**
  * Encapsulates the stochastic transition distribution from a given context state.
  * Supports dynamic frequency accumulation during training and compiles into an
- * immutable, zero-jitter {@link AliasMethod} for production audio streaming.
+ * immutable {@link AliasMethod} that samples in constant time on the clock thread.
  *
  * @param <T> Domain type of the outcome state.
  */

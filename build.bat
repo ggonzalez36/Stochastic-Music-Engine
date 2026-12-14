@@ -2,14 +2,12 @@
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-set "JAVAC_BIN=C:\Program Files\Java\jdk-25.0.4.1\bin\javac.exe"
-
-if not exist "%JAVAC_BIN%" (
+set "JAVAC_BIN=javac"
+if defined JAVA_HOME if exist "%JAVA_HOME%\bin\javac.exe" set "JAVAC_BIN=%JAVA_HOME%\bin\javac.exe"
+if "%JAVAC_BIN%"=="javac" (
     where javac >nul 2>nul
-    if %errorlevel% equ 0 (
-        set "JAVAC_BIN=javac"
-    ) else (
-        echo [ERROR] javac was not found in %JAVAC_BIN% or the system PATH.
+    if errorlevel 1 (
+        echo [ERROR] javac was not found. Set JAVA_HOME to a JDK 25 or add it to the PATH.
         exit /b 1
     )
 )

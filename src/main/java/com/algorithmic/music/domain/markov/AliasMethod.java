@@ -13,8 +13,8 @@ import java.util.random.RandomGenerator;
  * Implementation of Vose's Alias Method for O(1) time sampling from a discrete probability distribution.
  *
  * <p>Precomputes probability and alias tables in O(n) time. Once constructed, samples can be generated
- * in strict O(1) time with exactly two random number generations and a single comparison, guaranteeing
- * zero timing jitter in high-precision audio threads.</p>
+ * in strict O(1) time with exactly two random number generations and a single comparison, without
+ * allocating, so the cost on the clock thread is small and does not grow with the number of outcomes.</p>
  *
  * @param <T> Domain type to be sampled.
  */

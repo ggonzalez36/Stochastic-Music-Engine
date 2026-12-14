@@ -21,6 +21,8 @@
         <maven.compiler.release>25</maven.compiler.release>
         <!-- Tests tagged "slow" (full studio audio render) run only with -Pslow. -->
         <test.excludedGroups>slow</test.excludedGroups>
+        <!-- Program arguments for the exec:exec launcher profiles (bench, render, live). -->
+        <args />
     </properties>
 
     <dependencyManagement>
@@ -72,6 +74,9 @@
                 <version>3.2.0</version>
                 <configuration>
                     <mainClass>com.algorithmic.music.Main</mainClass>
+                    <!-- Used by exec:exec in the bench, render and live profiles below. -->
+                    <executable>${java.home}/bin/java</executable>
+                    <commandlineArgs>${launcher.jvmArgs} -classpath %classpath ${launcher.mainClass} ${args}</commandlineArgs>
                 </configuration>
             </plugin>
             <plugin>
@@ -108,5 +113,32 @@
                 </plugins>
             </build>
         </profile>
-    </profiles>
+        <!--
+            Launchers that fork a fresh JVM (exec:exec), so they can pass JVM flags that exec:java cannot.
+            The JVM is the one running Maven. Program arguments go in -Dargs="...", for example
+              ./mvnw -q -Prender compile exec:exec -Dargs="techno"
+            README section 4 lists the commands.
+        -->
+        <profile>
+            <id>bench</id>
+            <properties>
+                <launcher.jvmArgs />
+                <launcher.mainClass>com.algorithmic.music.bench.JitterBenchmark</launcher.mainClass>
+            </properties>
+        </profile>
+        <profile>
+            <id>render</id>
+            <properties>
+                <!-- 3 GB heap for the studio preview; the GM preview needs the export. -->
+                <launcher.jvmArgs>-Xmx3g --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED</launcher.jvmArgs>
+                <launcher.mainClass>com.algorithmic.music.RenderMain</launcher.mainClass>
+            </properties>
+        </profile>
+        <profile>
+            <id>live</id>
+            <properties>
+                <launcher.jvmArgs />
+                <launcher.mainClass>com.algorithmic.music.live.LiveShell</launcher.mainClass>
+            </properties>
+        </profile>    </profiles>
 </project>
